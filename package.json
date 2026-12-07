@@ -1,18 +1,18 @@
 {
   "name": "w-infographic",
-  "version": "1.0.51",
+  "version": "1.0.52",
   "main": "dist/w-infographic.umd.js",
   "dependencies": {
     "@mdi/js": "^7.4.47",
     "sharp": "^0.35.6",
-    "w-playwright": "^1.0.10",
-    "wsemi": "^1.9.104"
+    "w-playwright": "^1.0.11",
+    "wsemi": "^1.9.106"
   },
   "devDependencies": {
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
-    "w-package-tools": "^1.1.35",
-    "w-package-tools-e2e": "^1.0.76"
+    "w-package-tools": "^1.1.36",
+    "w-package-tools-e2e": "^1.0.77"
   },
   "scripts": {
     "test": "mocha --no-parallel \"test/*.test.mjs\" --timeout 180000",
