@@ -1,18 +1,19 @@
 {
   "name": "w-infographic",
-  "version": "1.0.52",
+  "version": "1.0.53",
+  "description": "由資料產製圓形放射、六邊形與層級樹資訊圖PNG",
   "main": "dist/w-infographic.umd.js",
   "dependencies": {
     "@mdi/js": "^7.4.47",
     "sharp": "^0.35.6",
-    "w-playwright": "^1.0.11",
-    "wsemi": "^1.9.106"
+    "w-playwright": "^1.0.12",
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
-    "w-package-tools": "^1.1.36",
-    "w-package-tools-e2e": "^1.0.77"
+    "w-package-tools": "^1.1.37",
+    "w-package-tools-e2e": "^1.0.78"
   },
   "scripts": {
     "test": "mocha --no-parallel \"test/*.test.mjs\" --timeout 180000",
@@ -26,7 +27,13 @@
     "package",
     "tool",
     "infographic",
-    "nodejs"
+    "nodejs",
+    "hexagon",
+    "hierarchy",
+    "PNG",
+    "資訊圖",
+    "組織圖",
+    "層級樹"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"

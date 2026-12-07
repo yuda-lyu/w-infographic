@@ -8,8 +8,25 @@ A package for infographic.
 [![npm download](https://img.shields.io/npm/dm/w-infographic.svg)](https://npmjs.org/package/w-infographic) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-infographic.svg)](https://www.jsdelivr.com/package/npm/w-infographic)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-infographic/w-infographic.html).
+## 定位
+由資料產製圓形放射、六邊形與層級樹資訊圖PNG
+
+## 何時用 / 不適用
+- 適用:由中心主題與數個項目產製圓形放射圖或六邊形資訊圖
+- 適用:由樹狀資料產製層級圖(組織、架構、分類)
+- 適用:在 Node 端批次產圖放入簡報或報告
+- 不適用:六邊形圖超過 10 項者(每側至多 5 項,超出即拋錯)
+- 不適用:節點間有任意連線之流程圖請用 `w-flowchart`,甘特圖請用 `w-ganttchart`
+- 不適用:網頁上可互動之統計圖表請用 `w-echarts-vue` 或 `w-highcharts-vue`
+
+## API 一覽
+<!-- wpt:api:start -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WInfographic | inp, opt, opt.type, [opt.startAngle], [opt.mode], [opt.boxStyle], [opt.nodeWidth], [opt.width], [opt.height], [opt.compact] | 產製資訊圖 PNG |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -32,6 +49,29 @@ npm i w-infographic
 4. **守門參數(一律加入)**:w-playwright 於每次啟動之命令列**恰給一個** `--disable-features`,內容為 Playwright 預設清單加上 `AutofillAiWalletPrivatePasses`。原因:Windows 上 Chromium 153 起,每啟動一個新的瀏覽器根行程,即以無效密碼替目前使用者呼叫一次 `LogonUser`(錯誤密碼次數 +1,本機原則 10 分鐘內 10 次即鎖定帳號);停用該功能即不再發生。本套件之 headless shell 本不觸發,仍一律加入以保持與其他自有套件一致;不提供停用選項。
 5. **不支援之環境變數**(w-playwright 會使守門失效,一律拒絕為 `E_ENV`):`PWDEBUG` 為 inspector 模式之值、`SELENIUM_REMOTE_URL`。
 6. **啟動失敗之錯誤**:reject 帶 `code` 之 `Error`(`E_BROWSER_MISSING`、`E_LAUNCH`、`E_LAUNCH_TIMEOUT`、`E_ENV`、`E_PW_VERSION` 等,見 w-playwright 之 README),訊息為固定詞彙,不再是 Playwright 之原文(原文含完整命令列)。
+
+## 用法
+取自 `src/WInfographic.mjs` 之說明範例(精簡)。
+```alias
+import fs from 'fs'
+import WInfographic from 'w-infographic'
+
+//前置條件: 已以w-playwright之ensureChromium()取得受管無頭瀏覽器; 本圖種(circles)不需連網
+let inp = {
+    center: { title: '產品開發' },
+    items: [
+        { label: '需求', icon: 'mdi:clipboard-text', notes: ['訪談', '規格'] },
+        { label: '設計', icon: 'mdi:pencil-ruler', notes: ['架構', '介面'] },
+        { label: '實作', icon: 'mdi:code-tags', notes: ['開發', '審查'] },
+        { label: '測試', icon: 'mdi:test-tube', notes: ['單元', '整合'] },
+    ],
+}
+
+let buf = await WInfographic(inp, { type: 'circles' })
+fs.writeFileSync('./circles.png', buf)
+console.log(buf.subarray(1, 4).toString())
+// => PNG
+```
 
 ## Example
 
@@ -81,3 +121,6 @@ fs.writeFileSync('tree-p2.png', await WInfographic(tree, { type: 'hierarchy', mo
 - hierarchy 之 p2 無法連線載入繪圖庫時,拋出指出缺哪個庫之明確錯誤,不會產出空白圖。
 - hierarchy 之節點欄位:色帶版式(`band`,p2 亦同)支援 title、icon、items、desc、cls;卡片版式(`card`)只顯示 title、icon、desc、cls,不顯示 items。
 - 流程圖請用 w-flowchart,甘特圖請用 w-ganttchart。
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-infographic/w-infographic.html).
