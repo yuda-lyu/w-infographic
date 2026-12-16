@@ -188,7 +188,7 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
         assert.ok(err && err.code === 'E_LAUNCH_HOOK', '鉤子失敗須使啟動以 E_LAUNCH_HOOK reject')
         assert.strictEqual(closed, 1, '鉤子失敗時須先關閉該瀏覽器恰 1 次')
         assert.strictEqual(launchCount(), n, '鉤子失敗者不得計入 launchCount')
-        assert.ok(logs.some((l) => /啟動後鉤子掛 CDN 本地副本路由失敗/.test(l) && /routeBrowser/.test(l)), `原因須印到 stderr: ${JSON.stringify(logs)}`)
+        assert.ok(logs.some((l) => /啟動後鉤子掛 CDN 本地副本路由失敗: createCdnLocal: \S/.test(l)), `原因須印到 stderr: ${JSON.stringify(logs)}`)
     })
 
     // 鑑別力(對照): 出口鉤子還原後啟動之瀏覽器不掛路由(cdn.isRouted 為 false、不計數), 測試共用層之 isRouted 斷言須判為漏接(而非靜默放行); 暫時移除者須於案內復掛(復掛後啟動者已掛)
