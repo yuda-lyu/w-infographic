@@ -24,7 +24,7 @@ A package for infographic.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WInfographic | inp, opt, opt.type, [opt.startAngle], [opt.mode], [opt.boxStyle], [opt.nodeWidth], [opt.width], [opt.height], [opt.compact] | 產製資訊圖 PNG |
+| WInfographic | inp, opt, opt.type, [opt.startAngle], [opt.mode], [opt.boxStyle], [opt.nodeWidth], [opt.width], [opt.height], [opt.compact], [opt.debug], [opt.funLog] | 產製資訊圖 PNG |
 
 <!-- wpt:api:end -->
 
@@ -108,6 +108,27 @@ fs.writeFileSync('tree-card.png', await WInfographic(tree, { type: 'hierarchy', 
 fs.writeFileSync('tree-p2.png', await WInfographic(tree, { type: 'hierarchy', mode: 'p2', compact: true, nodeWidth: 226, width: 680, height: 880 }))
 ```
 
+## Breaking changes
+
+### 晚於 1.0.75
+
+| 項目 | 改前 | 改後 | 使用端該怎麼改 |
+| --- | --- | --- | --- |
+| opt 之型別 | 陣列、函數、類別實例及自原型繼承之鍵亦被讀取;字串等原始值視為未給 | 只收一般物件並只讀自有鍵,給了而非一般物件者拋 `invalid opt: must be a readable object` | 以物件字面值傳入 opt;由類別實例取設定者先展開為一般物件 |
+| notes、items(節點之條列)、children 之未給 | notes 與 items 給 `false`、`0`、`''` 等視為未給;children 給 `null` 拋錯 | 只有 `undefined`、`null` 視為未給,其餘非陣列者一律拋錯 | 沒有內容時不給該鍵,或給 `null`、`[]` |
+| nodeWidth、width、height 之範圍 | 任何正整數 | nodeWidth 80～1000、width 與 height 200～5000,超出者視為未給並改用預設;width 乘 height 超過 12500000 者拋錯 | 超出範圍者改給範圍內之值;需要告知時給 `opt.debug: true` |
+| 內容之上限 | 無(過多時瀏覽器崩潰或逾時) | 層級樹至多 50 層、2000 個節點;整張圖至多 50000000 像素(含 2 倍解析度);超過者拋錯 | 內容過多者拆成數張圖 |
+| 拋錯之訊息 | 中文敘述(如 `invalid inp.items, notes 須為陣列`) | `invalid <名稱>: must …`,名稱指到該處(如 `invalid inp.items[1].notes: must be an array`) | 比對訊息文字者改比對新訊息 |
+| circles 落在正上方、正下方之外圓,其要點之位置 | 依浮點誤差置左或置右(`startAngle` 為 `-90` 與 `270` 時相反) | 一律置右側 | 不需改;原以 `270`、`630` 得左側者,該外圓之要點改在右側 |
+| 放不下之文字 | 超出畫布被裁切,或蓋住圖形 | 於可用寬度內折行並調整版面(圓放大、要點改為左右直欄並以引線連回),成品尺寸隨之改變 | 不需改;依固定尺寸排版者改讀成品之實際尺寸 |
+| circles 之陰影 | 貼近畫布者被夾斷,該側留白較窄 | 四邊留白一致,成品可能較大(至多約 50 像素) | 同上 |
+| circles 多於 8 項 | 相鄰外圓相疊 | 放大環之半徑使外圓不相疊,成品較大 | 同上 |
+| hierarchy p1 僅有根節點 | 根節點下方多一條懸空之連接線 | 不輸出該線,成品高度較小 | 不需改 |
+| hierarchy p2 之 height 較小時 | 內容上下緣被裁切 | 內容縮放至該高度內 | 不需改 |
+| hierarchy p2 之節點高度 | 依字數估算,多半高於盒:一般佈局之連接線與盒之間有空隙,`compact` 之連接線未對準盒之中線 | 依頁面實測,連接線與盒相接並對準中線,節點間距與成品尺寸略變 | 不需改;依固定尺寸排版者改讀成品之實際尺寸 |
+
+除 hierarchy p2 外,原本放得下、未被裁切之內容,成品不變.
+
 ## Notes
 
 - 產出 PNG Buffer,以 Chromium 渲染(經 w-playwright 啟動,見上〈瀏覽器(Chromium)之取得與啟動〉),解析度為 2 倍。圖內不畫圖名。
@@ -116,8 +137,19 @@ fs.writeFileSync('tree-p2.png', await WInfographic(tree, { type: 'hierarchy', mo
 - 測試(`npm test`)之網路需求:測試不連 CDN——p2 頁面載入之三個繪圖庫改由本地副本供應(清單 `test/tools/cdn.manifest.json` 釘 sha256,快取於 `test/_cache/cdn`,不入版控);首次執行須能連 jsDelivr 下載並校驗,之後可離線執行(環境變數 `W_CDN_OFFLINE=1` 強制離線,快取缺檔即報錯並列出缺檔名);測試中清單以外之外部請求一律中止並使測試失敗。
 - icon 為 `'<svg'` 開頭之 raw SVG(原樣內嵌,內容由呼叫端負責)或 `'mdi:名稱'`(@mdi/js,kebab-case)。
 - 節點與項目之色票鍵為 blue、green、teal、orange、purple、red、gray;circles 另可給 `#rrggbb`。hexagon 之配色固定為左右欄兩主色系。
-- circles 與 hexagon 每項之 notes、hierarchy 節點之 items 須為陣列(可省略),非陣列即拋錯;hexagon 每側至多 5 項,總計至多 10 項。
-- 必要之輸入不合即拋錯:opt.type 與 inp 之必要欄位(center.title、items 與其 label、tree 各節點 title、children 須為陣列)。opt 其餘鍵為非預期之輸入時視為未給、改用預設(例如 startAngle 非有效數字或絕對值超過 360000、nodeWidth/width/height 非正整數)。
+- 放不下之文字(含無空白之長網址與識別字)於可用寬度內折行:circles、hexagon 之中心標題與標籤超出圓者放大該圓,要點會壓到圖形或彼此重疊者改為左右直欄並以引線連回;hierarchy 之節點盒寬固定,盒高依內容。任何文字皆不裁切,成品尺寸由內容決定。
+- circles 與 hexagon 每項之 notes、hierarchy 節點之 items 與 children 須為陣列(可省略,`undefined` 與 `null` 視為未給),其餘非陣列者(含 `false`、`0`、`''`)拋錯;hexagon 每側至多 5 項,總計至多 10 項。
+- 上限(由實測定,超過者拋錯):層級樹至多 50 層、2000 個節點,不得循環參照;整張圖至多 50000000 像素(含 2 倍解析度,例如 5000×2500 px 之畫布)。
+- hierarchy p2 三個尺寸選項之範圍(px),超出者視為未給:
+
+  | 選項 | 範圍 | 預設 | 依據 |
+  | --- | --- | --- | --- |
+  | nodeWidth | 80～1000 | 196 | 80 為含圖示之標題每行至少放得下一個全形字之最小值(實測須 73 以上);1000 時預設畫布下 3 個子節點之標題字約 6.7px,再大即難以閱讀 |
+  | width | 200～5000 | 1300 | 200 時僅根節點之標題字約 10px;5000 約為單張圖之像素上限所及 |
+  | height | 200～5000 | 640 | 同 width;兩者相乘至多 12500000 |
+
+- 呼叫當下即讀畢 inp 與 opt 並取副本,其後再改動兩者不影響該次結果。
+- 必要之輸入不合即拋錯:opt.type 與 inp 之必要欄位(center.title、items 與其 label、tree 各節點 title),訊息為 `invalid <名稱>: must …`,指出是哪一處且不含輸入值。opt 須為一般物件,其餘鍵為非預期之輸入時視為未給、改用預設(例如 startAngle 非有效數字或絕對值超過 360000、nodeWidth 等超出範圍);給 `opt.debug: true` 時以 `opt.funLog`(預設 console.warn)告知哪些鍵被視為未給。
 - hierarchy 之 p2 無法連線載入繪圖庫時,拋出指出缺哪個庫之明確錯誤,不會產出空白圖。
 - hierarchy 之節點欄位:色帶版式(`band`,p2 亦同)支援 title、icon、items、desc、cls;卡片版式(`card`)只顯示 title、icon、desc、cls,不顯示 items。
 - 流程圖請用 w-flowchart,甘特圖請用 w-ganttchart。

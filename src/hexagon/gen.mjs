@@ -1,6 +1,8 @@
 import { INK } from '../common/palette.mjs'
 import { esc, escBr, iconInner } from '../common/text.mjs'
-import { renderTrimmed } from '../common/render.mjs'
+import { renderTrimmed, loadHtml, assertCanvas } from '../common/render.mjs'
+import { fitTexts, readBlocks } from '../common/pageText.mjs'
+import { hitCircle, hitHex, anyHit, spread } from '../common/place.mjs'
 
 // hexagon: 六邊形資訊圖(中心圓徽章 + 左右兩欄尖頂六邊形立體卡 + 外側文字), 不需網路
 //   輸入與 circles 相同(同一份數據可換圖種繪製; 線框與標題配色固定為左右欄兩主色系, 不看 cls), 另可用 side 指定欄位
@@ -9,14 +11,23 @@ import { renderTrimmed } from '../common/render.mjs'
 //     notes: 外側要點(字串陣列, 可省略)
 //     side: 'left'/'right' 指定欄位(可省略; 任一項有指定時未標者視為 left; 全未指定則前 ceil(n/2) 項為左欄、其餘為右欄)
 //   每側至多 5 項, 總計至多 10 項, 超出拋錯
+//   文字放不下時改版面, 不裁切: 外側文字於可用寬度內折行; 中心標題超出圓者放大中心圓(各六邊形隨之外移);
+//     外側文字壓到圖形或彼此重疊時, 左右兩側改為直欄依序排開並以引線連回六邊形
 
 const R_HEX = 125 // 六邊形外接圓半徑(尖頂式, 寬=√3r、高=2r)
 const R_CENTER = Math.round(1.36 * R_HEX) // 中心圓徽章半徑
 const GAP = 44 // 中心圓緣至最近六邊形緣之距離
 const SPREAD = 1.07 // 鏈距放大係數, 卡與卡留出間隙不直接相貼
 const PAD = 40 // 畫布外留白(成品由裁切階段統一)
-const NOTE_W = 430 // 外側文字預留寬(實際邊界由裁切以行寬量測, 此值須 >= 最長行)
+const NOTE_W = 430 // 外側文字預留寬
 const NOTE_GAP = 40 // 六邊形緣至外側文字距離
+const HALO_W = 22 // 中心圓緣至外圍細線圈之距離
+const FACE_W = 38 // 中心圓緣至承載標題之小圓緣(色環 22 + 白環 16)
+const WIRE_K = 1.185 // 線框對六邊形之放大倍率(= 2*SPREAD-0.955: 鄰形框緣恰落在本卡「面與浮凸交界」處)
+const FIT_PAD = 6 // 放大中心圓時標題至圓緣之距離
+const COL_OFF = 30 // 直欄排列時, 文字距最外槽線框之距離
+const COL_GAP = 16 // 直欄排列時, 相鄰文字塊之間距
+const MAX_SIDE_ITEMS = 5 // 每側項數上限
 const BG = '#ffffff'
 const WIRETHEME = [['#79bec4', '#007a90'], ['#8aabcd', '#0d3f63']] // 線框兩主色系: 左欄青系、右欄藍系, 各為上淡下濃兩色
 const HEX = { rimB: '#96a2ab', faceA: '#f7f7f7', faceB: '#f5f5f5', icon: '#2c3e6b' } // rimB 為側壁深灰(對角漸層終點); face 帶灰近白平塗, 與浮凸亮側有可見交界
@@ -25,6 +36,9 @@ const HALO = '#c2cdd6'
 const FILLORDER_L = [2, 1, 3, 0, 4] // 左欄槽位啟用順序: 中 → 中上 → 中下 → 頂 → 底
 const FILLORDER_R = [2, 3, 1, 4, 0] // 右欄槽位啟用順序: 中 → 中下 → 中上 → 底 → 頂
 const SELECTOR = '.center, .hx .hex, .hsh1, .hsh2, .wires polygon, .side .ttl, .side .nt, .halo circle, .bgtProbe' // .bgtProbe 為底層光暈可見圓之量測代理(滿版 .bgt 不可量)
+
+// 版面參數之起始值: rc 中心圓半徑、wc 中心標題折行寬(null 為小圓之內徑)、ys 直欄排列時各文字塊之中心(null 為置於各六邊形旁)
+const LAY = { rc: R_CENTER, wc: null, ys: null }
 
 // hexPoints: 尖頂六邊形頂點座標字串(中心 cx,cy、外接圓半徑 r; 頂點於正上/正下, 左右為垂直邊)
 function hexPoints(cx, cy, r) {
@@ -36,7 +50,8 @@ function hexPoints(cx, cy, r) {
     return pts.join(' ')
 }
 
-function buildHtml(inp) {
+// geoOf: 欄位分派、畫布尺寸與各六邊形之位置
+function geoOf(inp, lay) {
     let items = inp.items
     let n = items.length
 
@@ -54,8 +69,8 @@ function buildHtml(inp) {
     }
     let mL = seqL.length
     let mR = seqR.length
-    if (mL > 5 || mR > 5) {
-        throw new Error(`hexagon 每側至多 5 項(左 ${mL}, 右 ${mR}), 總計至多 10 項`)
+    if (mL > MAX_SIDE_ITEMS || mR > MAX_SIDE_ITEMS) {
+        throw new Error(`invalid inp.items: must have at most ${MAX_SIDE_ITEMS} items on each side`)
     }
 
     let hw = Math.sqrt(3) / 2 * R_HEX // 六邊形半寬
@@ -68,7 +83,7 @@ function buildHtml(inp) {
     let dySlot = (s) => (s - 2) * rowH
 
     // 欄軸距中心以徑向淨距對全部 5 槽求解(佔用與否皆計): 每槽形心與圓心距離 >= R0
-    let R0 = (R_CENTER + 22) + GAP + 1.12 * R_HEX // 圓側含光暈細線圈(+22), 形側取線框之頂點距近似
+    let R0 = (lay.rc + HALO_W) + GAP + 1.12 * R_HEX // 圓側含光暈細線圈, 形側取線框之頂點距近似
     let axisOff = Math.max(...oSlot) + hw // 保底: 形不跨越中心縱軸
     for (let s = 0; s < 5; s++) {
         let need = R0 * R0 - dySlot(s) * dySlot(s)
@@ -87,6 +102,17 @@ function buildHtml(inp) {
     let cx = W / 2
     let cy = H / 2
 
+    let slotsL = FILLORDER_L.slice(0, mL).sort((a, b) => a - b) // 左欄啟用槽, 由上而下供項目依序入座
+    let slotsR = FILLORDER_R.slice(0, mR).sort((a, b) => a - b)
+    let placed = [...seqL.map((s, r) => ({ ...s, bLeft: true, slot: slotsL[r] })), ...seqR.map((s, r) => ({ ...s, bLeft: false, slot: slotsR[r] }))]
+        .map((p) => ({ ...p, x: p.bLeft ? cx - axisOff + oSlot[p.slot] : cx + axisOff - oSlot[p.slot], y: cy + dySlot(p.slot) })) // 右欄鏡像
+    return { W, H, cx, cy, rBg, rBgVis, hw, placed, xCol: ext + hw * WIRE_K + COL_OFF }
+}
+
+function buildHtml(inp, lay = LAY) {
+    let { rc } = lay
+    let { W, H, cx, cy, rBg, rBgVis, hw, placed, xCol } = geoOf(inp, lay)
+
     let sPad = 16 // svg 內縮邊(容納線框偏移與描邊)
     let sw = hw * 2 + sPad * 2
     let sh = R_HEX * 2 + sPad * 2
@@ -96,21 +122,16 @@ function buildHtml(inp) {
     let shadowsHtml = []
     let hexsHtml = []
     let sidesHtml = []
-    let slotsL = FILLORDER_L.slice(0, mL).sort((a, b) => a - b) // 左欄啟用槽, 由上而下供項目依序入座
-    let slotsR = FILLORDER_R.slice(0, mR).sort((a, b) => a - b)
-    let placed = [...seqL.map((s, r) => ({ ...s, bLeft: true, slot: slotsL[r] })), ...seqR.map((s, r) => ({ ...s, bLeft: false, slot: slotsR[r] }))]
-    for (let { it, numN, bLeft, slot } of placed) {
-        let y = cy + dySlot(slot)
-        let x = bLeft ? cx - axisOff + oSlot[slot] : cx + axisOff - oSlot[slot] // 右欄鏡像
-
+    let leadsHtml = []
+    for (let [k, { it, numN, bLeft, x, y }] of placed.entries()) {
         // 兩層結構: 細線框六邊形(白卡之同心放大版, 相鄰框彼此交錯)全部先繪於最底層, 白色立體卡繪於其上
         let hcx = sw / 2
         let hcy = sh / 2
         let pos = `left: ${(x - sw / 2).toFixed(1)}px; top: ${(y - sh / 2).toFixed(1)}px; width: ${sw}px; height: ${sh}px;`
-        // 線框同心放大 1.185=2*SPREAD-0.955: 鄰形框緣恰落在本卡「面與浮凸交界」(0.955r)處; 色彩為上淡下濃之二色垂直漸變
+        // 線框同心放大, 色彩為上淡下濃之二色垂直漸變
         let wc = WIRETHEME[bLeft ? 0 : 1]
         wireDefs.push(`<linearGradient id="wg${numN}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${wc[0]}"/><stop offset="1" stop-color="${wc[1]}"/></linearGradient>`)
-        wiresHtml.push(`<polygon points="${hexPoints(x, y, R_HEX * 1.185)}" stroke="url(#wg${numN})"/>`)
+        wiresHtml.push(`<polygon points="${hexPoints(x, y, R_HEX * WIRE_K)}" stroke="url(#wg${numN})"/>`)
         let icon = it.icon ? `<div class="hico">${iconInner(it.icon)}</div>` : ''
         // 陰影: 光源右上、投影斜向左下; 兩層同形多邊形(近影窄深, 遠拖尾寬淡), 全部集中於白卡之下, 不落到相鄰卡白面
         shadowsHtml.push(`<svg class="hsh1" style="${pos}" width="${sw}" height="${sh}"><polygon points="${hexPoints(hcx, hcy, R_HEX * 0.99)}" fill="#3a4a57"/></svg>`)
@@ -123,18 +144,27 @@ function buildHtml(inp) {
     </div>`) // face 純同心縮小: 六邊側壁等寬, 明暗立體感由 rim 對角漸層呈現
 
         // 外側文字: 錨點取各形自身之左/右邊界再退 NOTE_GAP, 隨鋸齒逐形參差; 內容一律靠左, 左欄以塊右緣貼形
-        let side = bLeft
-            ? `right: ${(W - (x - hw - NOTE_GAP)).toFixed(1)}px; text-align: left;`
-            : `left: ${(x + hw + NOTE_GAP).toFixed(1)}px; text-align: left;`
+        let xIn = bLeft ? x - hw - NOTE_GAP : x + hw + NOTE_GAP // 文字塊近形之一緣
+        let yMid = y
+        let maxW = Math.ceil(bLeft ? xIn : W - xIn) // 折行寬: 至預留畫布之邊緣為止
+        if (lay.ys) {
+            xIn = bLeft ? cx - xCol : cx + xCol
+            yMid = lay.ys[k]
+            maxW = NOTE_W
+            let sx = bLeft ? -1 : 1
+            leadsHtml.push(`<polyline points="${(x + sx * hw * WIRE_K).toFixed(1)},${y.toFixed(1)} ${(xIn - sx * 8).toFixed(1)},${yMid.toFixed(1)}" fill="none" stroke="${wc[1]}" stroke-width="1.5" opacity="0.85"/>`)
+        }
+        let side = bLeft ? `right: ${(W - xIn).toFixed(1)}px;` : `left: ${xIn.toFixed(1)}px;`
         let nts = (it.notes || []).map((t) => `<div class="nt"><span class="ntb">•</span>${esc(t)}</div>`).join('')
-        sidesHtml.push(`<div class="side" style="${side} top: ${y.toFixed(1)}px; --c: ${wc[1]};">
+        sidesHtml.push(`<div class="side" data-i="${k}" style="${side} top: ${yMid.toFixed(1)}px; max-width: ${maxW}px; text-align: left; --c: ${wc[1]};">
       <div class="ttl">${escBr(it.label)}</div>${nts}
     </div>`) // 標題取線框漸變之下色, 文字與框線色系同步
     }
 
     let haloHtml = `<svg class="halo" width="${W}" height="${H}">
-      <circle cx="${cx}" cy="${cy}" r="${R_CENTER + 22}" fill="none" stroke="${HALO}" stroke-width="1.5"/>
+      <circle cx="${cx}" cy="${cy}" r="${rc + HALO_W}" fill="none" stroke="${HALO}" stroke-width="1.5"/>
     </svg>`
+    let titW = lay.wc ? ` style="width: max-content; max-width: ${lay.wc}px;"` : ''
 
     return `<!doctype html>
 <html lang="zh-Hant">
@@ -143,27 +173,27 @@ function buildHtml(inp) {
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: "微軟正黑體", "Microsoft JhengHei", sans-serif; background: ${BG}; }
-  .wrap { position: relative; width: ${W}px; height: ${H}px; background: ${BG}; overflow: hidden; }
+  .wrap { position: relative; width: ${W}px; height: ${H}px; background: ${BG}; }
   /*最底層底色暈: 圓心同中心圓, 淺藍灰放射漸變至透明*/
   .bgt { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
     background: radial-gradient(circle ${Math.round(rBg)}px at ${cx}px ${cy}px, rgba(232,238,243,0.95) 0%, rgba(232,238,243,0.5) 55%, rgba(232,238,243,0) 100%); }
   .halo { position: absolute; left: 0; top: 0; }
   /*中心圓徽章四層: 色環(上亮下深漸層+落地陰影) → 凸起白環 → 白環內孔之內陷陰影 → 最內小圓承載標題*/
-  .center { position: absolute; left: ${cx - R_CENTER}px; top: ${cy - R_CENTER}px; width: ${R_CENTER * 2}px; height: ${R_CENTER * 2}px;
+  .center { position: absolute; left: ${cx - rc}px; top: ${cy - rc}px; width: ${rc * 2}px; height: ${rc * 2}px;
     border-radius: 50%; background: linear-gradient(180deg, ${CENTER.ringA} 0%, ${CENTER.ringB} 100%);
     box-shadow: -8px 16px 30px rgba(28,43,54,.30); /*落地陰影(偏左下, 與六邊形投影方向一致)*/
     display: flex; align-items: center; justify-content: center; }
-  .cring { width: ${R_CENTER * 2 - 44}px; height: ${R_CENTER * 2 - 44}px; border-radius: 50%; /*同心置中, 色環均勻寬 22px*/
+  .cring { width: ${rc * 2 - 44}px; height: ${rc * 2 - 44}px; border-radius: 50%; /*同心置中, 色環均勻寬 22px*/
     background: linear-gradient(45deg, #ffffff 0%, #edeff1 55%, #c7cdd2 100%); /*凸起白環: 左下近白、右上漸灰之對角漸層*/
     box-shadow: 0 0 18px 5px rgba(28,43,54,.55), -6px 10px 20px rgba(28,43,54,.30); /*全周環繞貼合影+左下方向影*/
     display: flex; align-items: center; justify-content: center; }
-  .cface { width: ${R_CENTER * 2 - 44 - 32}px; height: ${R_CENTER * 2 - 44 - 32}px; border-radius: 50%; /*白環均勻厚 16px*/
+  .cface { width: ${(rc - FACE_W) * 2}px; height: ${(rc - FACE_W) * 2}px; border-radius: 50%; /*白環均勻厚 16px*/
     background: linear-gradient(180deg, #f5f5f6 0%, #d6d7d9 100%); /*最內小圓: 上亮下灰*/
     box-shadow: inset 0 10px 20px rgba(28,43,54,.22), inset 0 0 6px rgba(28,43,54,.12), inset 0 -2px 6px rgba(255,255,255,.7); /*內陷陰影: 上緣較深+全周淡暈*/
     display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-  .ctit { color: ${CENTER.text}; font-size: 36px; font-weight: 700; letter-spacing: 3px; line-height: 1.5; }
+  .ctit { color: ${CENTER.text}; font-size: 36px; font-weight: 700; letter-spacing: 3px; line-height: 1.5; overflow-wrap: anywhere; }
   /*繪製順序三層全域分離: 全部細線框 z0 → 全部陰影 z1 → 全部白卡 z2; 任何形之陰影必在所有白面之下*/
-  .wires { position: absolute; left: 0; top: 0; z-index: 0; }
+  .wires { position: absolute; left: 0; top: 0; z-index: 0; overflow: visible; }
   .wires polygon { fill: none; stroke-width: 1.8; opacity: 0.85; }
   /*斜向左下投影(光源右上): 近影窄深+遠拖尾寬淡兩層合成, 右上緣無影*/
   .hsh1 { position: absolute; z-index: 1; filter: blur(7px); transform: translate(-9px, 11px); opacity: 0.40; }
@@ -172,9 +202,9 @@ function buildHtml(inp) {
   .hex { position: absolute; left: 0; top: 0; }
   .hico { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: ${HEX.icon}; }
   .hico svg { width: ${Math.round(R_HEX * 0.82)}px; height: ${Math.round(R_HEX * 0.82)}px; display: block; } /*icon 隨形等比*/
-  .side { position: absolute; z-index: 3; transform: translateY(-50%); width: max-content; max-width: ${NOTE_W}px; }
-  .ttl { color: var(--c); font-size: 24px; font-weight: 700; letter-spacing: 1px; line-height: 1.4; margin-bottom: 2px; white-space: nowrap; }
-  .nt { color: ${INK.desc}; font-size: 21px; line-height: 1.45; white-space: nowrap; } /*文字塊總高須小於同欄形距, 相鄰塊方不相連*/
+  .side { position: absolute; z-index: 3; transform: translateY(-50%); width: max-content; }
+  .ttl { color: var(--c); font-size: 24px; font-weight: 700; letter-spacing: 1px; line-height: 1.4; margin-bottom: 2px; overflow-wrap: anywhere; }
+  .nt { color: ${INK.desc}; font-size: 21px; line-height: 1.45; overflow-wrap: anywhere; }
   .ntb { margin-right: 9px; opacity: 0.75; }
 </style>
 </head>
@@ -192,19 +222,50 @@ function buildHtml(inp) {
     </svg>
     <svg class="wires" width="${W}" height="${H}">
       <defs>${wireDefs.join('')}</defs>
-${wiresHtml.join('\n')}
+${[...wiresHtml, ...leadsHtml].join('\n')}
     </svg>
 ${shadowsHtml.join('\n')}
 ${hexsHtml.join('\n')}
 ${sidesHtml.join('\n')}
-    <div class="center"><div class="cring"><div class="cface"><div class="ctit">${escBr(inp.center.title)}</div></div></div></div>
+    <div class="center"><div class="cring"><div class="cface"><div class="ctit"${titW}>${escBr(inp.center.title)}</div></div></div></div>
   </div>
 </body>
 </html>`
 }
 
-async function gen(inp) {
-    return await renderTrimmed(buildHtml(inp), SELECTOR)
+// layout: 於頁面排好版面(放大中心圓、避開重疊); 內容皆放得下時即為 buildHtml 之起始版面
+async function layout(page, inp) {
+    let lay = LAY
+    let draw = async () => {
+        let { W, H } = geoOf(inp, lay)
+        assertCanvas(W, H)
+        await loadHtml(page, buildHtml(inp, lay))
+        return await page.evaluate(readBlocks, { block: '.side', line: '.ttl, .nt' })
+    }
+    let blocks = await draw()
+    let rFace = lay.rc - FACE_W
+    let [tit] = await page.evaluate(fitTexts, { sel: '.ctit', gap: 0, limit: rFace })
+    if (tit.need > rFace) {
+        lay = { ...lay, rc: Math.ceil(Math.max(rFace, tit.best + FIT_PAD)) + FACE_W, wc: tit.width }
+        blocks = await draw()
+    }
+    let { cx, cy, placed } = geoOf(inp, lay)
+    let hitShape = (rect) => hitCircle(rect, cx, cy, lay.rc + HALO_W) || placed.some((p) => hitHex(rect, p.x, p.y, R_HEX * WIRE_K))
+    if (anyHit(blocks.map((b) => b.lines), hitShape)) {
+        lay = { ...lay, ys: placed.map((p) => p.y) } // 先以直欄之折行寬量各塊高度, 再排開
+        blocks = await draw()
+        for (let bLeft of [true, false]) {
+            let side = blocks.filter((b) => placed[b.key].bLeft === bLeft).map((b) => ({ i: b.key, h: b.h, y: placed[b.key].y })) // 各欄已由上而下
+            spread(side, COL_GAP).forEach((y, k) => {
+                lay.ys[side[k].i] = y
+            })
+        }
+        await draw()
+    }
 }
 
-export { gen, buildHtml, SELECTOR }
+async function gen(inp) {
+    return await renderTrimmed(async (page) => await layout(page, inp), SELECTOR)
+}
+
+export { gen, buildHtml, layout, SELECTOR }

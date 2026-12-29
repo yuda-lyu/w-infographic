@@ -1,35 +1,38 @@
-import get from 'lodash-es/get.js'
-import isenum from 'wsemi/src/isenum.mjs'
-import iseint from 'wsemi/src/iseint.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
-import cint from 'wsemi/src/cint.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 
 const TYPES = ['circles', 'hexagon', 'hierarchy']
+const MODES = ['p1', 'p2']
+const BOX_STYLES = ['band', 'card']
+const KEYS = ['type', 'startAngle', 'mode', 'boxStyle', 'nodeWidth', 'width', 'height', 'compact']
 const MAX_ANGLE = 360000 // startAngle 絕對值上限(度); 超出時三角函數運算會溢位為 NaN, 使外圓座標全失
 
-// numOrDef: opt 鍵為有效數字(數字或數字字串, 不含 Infinity 與 NaN)且於範圍內時轉換後使用, 否則取預設
-const numOrDef = (v, def, lim) => (isenum(v, lim) ? cdbl(v) : def)
+// p2 三個尺寸選項之上下限(px); 數值由實測定, 量測表見 sgud/rule/rulebook.md R15 與 README
+const MIN_NODE_WIDTH = 80 // 含圖示之標題每行至少放得下一個全形字
+const MAX_NODE_WIDTH = 1000
+const MIN_SIDE = 200 // 僅根節點時標題字仍有 10px
+const MAX_SIDE = 5000 // 單邊上限; 寬乘高另受畫布像素上限限制(render.mjs 之 MAX_PIXELS)
 
-// pintOrDef: opt 鍵為正整數(數字或數字字串, 於安全整數範圍內)時轉換後使用, 否則取預設
-const pintOrDef = (v, def) => (iseint(v, { min: 1 }) ? cint(v) : def)
-
-// normOpt: 正規化 opt; type 必給, 不合即拋錯; 其餘鍵為非預期之輸入視為未給, 改用預設(dspec 輸入參數之檢測機制 K3); 各鍵只讀取一次, 不改動 opt
+// normOpt: 正規化 opt(未給、null、undefined 視為未給; 給了而非一般物件即拋錯), 只讀自有鍵, 各鍵只讀取一次, 不改動 opt
+//   type 必給, 不合即拋錯; 其餘鍵為非預期之輸入視為未給, 改用預設(dspec 輸入參數之檢測機制 K3), opt.debug 為 true 時告知
 function normOpt(opt) {
-    let type = get(opt, 'type')
-    if (!TYPES.includes(type)) {
-        throw new Error('invalid opt.type, 須為 circles, hexagon, hierarchy 之一')
+    let rd = getOptReader('w-infographic', opt, { keys: KEYS, known: KEYS }).assertOpt()
+    let type = rd.strictEnum('type', null, TYPES)
+    if (type === null) {
+        throw new Error(`invalid opt.type: must be one of ${TYPES.map((v) => `'${v}'`).join(', ')}`)
     }
+    let side = { min: MIN_SIDE, max: MAX_SIDE }
+    let descSide = `an integer between ${MIN_SIDE} and ${MAX_SIDE}`
     return {
         type,
-        startAngle: numOrDef(get(opt, 'startAngle'), -90, { min: -MAX_ANGLE, max: MAX_ANGLE }),
-        mode: get(opt, 'mode') === 'p2' ? 'p2' : 'p1',
-        boxStyle: get(opt, 'boxStyle') === 'card' ? 'card' : 'band',
-        nodeWidth: pintOrDef(get(opt, 'nodeWidth'), 196),
-        width: pintOrDef(get(opt, 'width'), 1300),
-        height: pintOrDef(get(opt, 'height'), 640),
-        compact: get(opt, 'compact') === true,
+        startAngle: rd.num('startAngle', -90, { min: -MAX_ANGLE, max: MAX_ANGLE }, `a number between -${MAX_ANGLE} and ${MAX_ANGLE}`),
+        mode: rd.enum('mode', 'p1', MODES),
+        boxStyle: rd.enum('boxStyle', 'band', BOX_STYLES),
+        nodeWidth: rd.int('nodeWidth', 196, { min: MIN_NODE_WIDTH, max: MAX_NODE_WIDTH }, `an integer between ${MIN_NODE_WIDTH} and ${MAX_NODE_WIDTH}`),
+        width: rd.int('width', 1300, side, descSide),
+        height: rd.int('height', 640, side, descSide),
+        compact: rd('compact', false, (v) => typeof v === 'boolean', 'a boolean', 'false'),
     }
 }
 
 export default normOpt
-export { MAX_ANGLE }
+export { MAX_ANGLE, MIN_NODE_WIDTH, MAX_NODE_WIDTH, MIN_SIDE, MAX_SIDE }

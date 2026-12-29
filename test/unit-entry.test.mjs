@@ -20,40 +20,10 @@ describe('WInfographic 入口', function() {
         await assert.rejects(() => WInfographic(circlesInp, null), /invalid opt\.type/)
     })
 
-    // 規格: inp 依 opt.type 為 { center, items } 或 { tree }
-    it('inp 不合格式時拋錯', async function() {
-        for (let type of ['circles', 'hexagon', 'hierarchy']) {
-            await assert.rejects(() => WInfographic(null, { type }), /invalid inp/)
-            await assert.rejects(() => WInfographic({}, { type }), /invalid inp/)
-        }
-        await assert.rejects(() => WInfographic({ center: { title: 'a' }, items: [] }, { type: 'circles' }), /invalid inp\.items/)
-        await assert.rejects(() => WInfographic({ center: {}, items: [{ label: 'a' }] }, { type: 'hexagon' }), /invalid inp\.center/)
-        await assert.rejects(() => WInfographic({ center: { title: 'a' }, items: [{}] }, { type: 'circles' }), /invalid inp\.items/)
-        await assert.rejects(() => WInfographic({ tree: { title: 'a', children: [{}] } }, { type: 'hierarchy' }), /invalid inp\.tree/)
-        await assert.rejects(() => WInfographic({ tree: { title: 'a', children: 'x' } }, { type: 'hierarchy' }), /invalid inp\.tree/)
-    })
-
-    // 規格: 項目之 notes、節點之 items 為陣列(可省略); 非陣列者拋明確錯誤(非內部 TypeError), 訊息不回顯輸入值(dspec K9); 省略、null、空字串、空陣列皆可
-    it('notes、items 非陣列時拋明確錯誤', async function() {
-        let notOk = ['abc', 5, { a: 1 }]
-        for (let type of ['circles', 'hexagon']) {
-            for (let notes of notOk) {
-                await assert.rejects(() => WInfographic({ center: { title: 'a' }, items: [{ label: 'x', notes }] }, { type }), /invalid inp\.items, notes 須為陣列/)
-            }
-        }
-        for (let items of notOk) {
-            await assert.rejects(() => WInfographic({ tree: { title: 'a', children: [{ title: 'b', items }] } }, { type: 'hierarchy' }), /invalid inp\.tree, items 須為陣列/)
-        }
-        await assert.rejects(() => WInfographic({ center: { title: 'a' }, items: [{ label: 'x', notes: 'SECRET' }] }, { type: 'circles' }), (e) => !/SECRET/.test(e.message))
-        for (let notes of [null, '', []]) {
-            assert.ok(isPng(await WInfographic({ center: { title: 'a' }, items: [{ label: 'x', notes }] }, { type: 'circles' })))
-        }
-    })
-
     // 規格: 每側至多 5 項, 總計至多 10 項, 超出拋錯
     it('hexagon 單側超過 5 項時拋錯', async function() {
         let items = [1, 2, 3, 4, 5, 6].map((v) => ({ label: `L${v}`, side: 'right' }))
-        await assert.rejects(() => WInfographic({ center: { title: 'a' }, items }, { type: 'hexagon' }), /每側至多 5 項/)
+        await assert.rejects(() => WInfographic({ center: { title: 'a' }, items }, { type: 'hexagon' }), { message: 'invalid inp.items: must have at most 5 items on each side' })
     })
 
     // 規格: resolve 回傳 PNG 圖之 Buffer; 呼叫端之數據不被改動

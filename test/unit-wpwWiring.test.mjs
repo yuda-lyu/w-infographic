@@ -17,7 +17,7 @@ describe('Chromium 啟動經 w-playwright', function() {
 
     useCdnGuard()
 
-    // 本檔自設之啟動替身直接呼叫 next() 走真路徑: test/tools/cdn.mjs 掛之啟動後鉤子套在最終回傳給呼叫端之瀏覽器上(與替身正交), 其瀏覽器仍掛 CDN 本地副本路由, 替身內不必自行包路由
+    // 本檔自設之啟動替身直接呼叫 next() 走真路徑: test/tools/cdn.mjs 安裝之出口套在最終回傳給呼叫端之瀏覽器上(與替身正交), 其瀏覽器仍掛 CDN 本地副本路由, 替身內不必自行包路由
 
     // checkGuard: 合併後之選項須恰有一個 --disable-features, 為 args 最後一個元素, 且含守門功能
     let checkGuard = (o, msg) => {

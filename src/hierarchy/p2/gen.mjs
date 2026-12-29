@@ -2,38 +2,19 @@
 import wpw from 'w-playwright'
 import sharp from 'sharp'
 import { gboxHtml, leadHtml, nodeBoxCss, LINE } from '../nodeBox.mjs'
+import { SCALE, MAX_PIXELS } from '../../common/render.mjs'
 
 // p2: d3-org-chart(MIT), 節點內容為任意 HTML(foreignObject), 自動 fit 進固定畫布, 複雜數據首選; CDN 載入, 需網路
 //   CDN: d3@7.9.0 + d3-flextree@2.1.2 + d3-org-chart@3.1.1(jsdelivr)
 //   opt: { nodeWidth 子節點盒寬(預設 196), width/height 畫布尺寸(預設 1300x640), compact 緊湊佈局(預設 false, 葉節點收摺省寬) }
-//   引擎須事先給定各節點固定高, 由 estH 依內容估算; 成品裁去畫布留白後四邊補回等寬白邊
+//   引擎須事先給定各節點固定高: 先以起始高度繪製, 再於頁面量各節點之實際高度重繪, 使盒內容不被裁切且連接線與盒相接; 內容超出畫布高度者依畫布高度重繪
+//   根節點盒寬固定, 標題或副標放不下時於盒內折行、盒高依內容; 成品裁去畫布留白後四邊補回等寬白邊
 
-const ROOT_W = 280 // 根節點盒寬(標題不換行所需)
+const ROOT_W = 280 // 根節點盒寬
+const ROOT_H = 58 // 根節點盒高, 折行者依內容增高
+const ROOT_H_SUB = 78 // 有副標之根節點盒高, 折行者依內容增高
+const NODE_H = 60 // 子節點之起始高度, 只供首次繪製, 隨即改用頁面實測之高度(fitRows)
 const TRIM_PX = 24 // 裁去畫布留白後四邊補回之白邊(成品像素)
-
-// estH: 依 nodeBox 之實際字級與間距估算節點高(px)
-function estH(n, isRoot, w) {
-    if (isRoot) {
-        return n.subtitle ? 78 : 58
-    }
-    let innerT = w - 20 - (n.icon ? 31 : 0)
-    let tLines = Math.max(1, Math.ceil((String(n.title).length * 19) / innerT))
-    let h = 17.5 + tLines * 25 // 色帶: 上下 padding 16 + 邊框 1.5 + 每行 25
-    if (n.items && n.items.length > 0) {
-        let lineChars = Math.floor((w - 28 - 13) / 13.5) // 色點縮排 13 再折行
-        let lines = 0
-        for (let t of n.items) {
-            lines += Math.max(1, Math.ceil(String(t).length / lineChars))
-        }
-        h += 10 + lines * 21.6
-    }
-    if (n.desc) {
-        let lineChars = Math.floor((w - 28) / 13.5)
-        h += 10 + Math.ceil(String(n.desc).length / lineChars) * 21.6
-    }
-    h += 13.5 // 底 padding 12 + 邊框
-    return Math.ceil(h) + 4
-}
 
 // flatten: 層級樹攤平為引擎之 [{id, parentId, html, w, h}]
 function flatten(tree, w) {
@@ -41,13 +22,50 @@ function flatten(tree, w) {
     let seq = 0
     let walk = (n, parentId, isRoot) => {
         let id = `n${seq++}`
-        rows.push({ id, parentId, html: isRoot ? leadHtml(n) : gboxHtml(n), w: isRoot ? ROOT_W : w, h: estH(n, isRoot, w) })
+        rows.push({ id, parentId, html: isRoot ? leadHtml(n) : gboxHtml(n), w: isRoot ? ROOT_W : w, h: isRoot ? (n.subtitle ? ROOT_H_SUB : ROOT_H) : NODE_H })
         for (let c of (n.children || [])) {
             walk(c, id, false)
         }
     }
     walk(tree, null, true)
     return rows
+}
+
+// fitRows: 於頁面內執行; 依已繪製之節點把 rows 之高度改為實際高度(過高者連接線會與盒脫開, 過低者內容被裁切), 並使放不下之根節點折行, 回傳是否有修正
+function fitRows(rows) {
+    let kp = new Map(rows.map((r) => [r.id, r]))
+    let changed = false
+    document.querySelectorAll('#chart .node-foreign-object-div').forEach((el) => {
+        let row = kp.get(el.__data__.data.id)
+        let box = el.firstElementChild
+        if (box.classList.contains('lead')) {
+            let g = document.createRange()
+            g.selectNodeContents(box)
+            let b = box.getBoundingClientRect()
+            let over = [...g.getClientRects()].some((r) => r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom)
+            if (!over) {
+                return
+            }
+            row.html = row.html.replace('class="node lead"', 'class="node lead fold"')
+            box.classList.add('fold') // 折行且高度依內容, 以下即得實際高度
+        }
+        let h = Math.ceil(parseFloat(getComputedStyle(box).height))
+        if (h !== row.h) {
+            row.h = h
+            changed = true
+        }
+        changed = changed || box.classList.contains('fold')
+    })
+    return changed
+}
+
+// overCanvas: 於頁面內執行; 節點是否超出畫布 #chart 之上緣或下緣(引擎之繪圖高度為固定值, 不隨 #chart)
+function overCanvas() {
+    let c = document.querySelector('#chart').getBoundingClientRect()
+    return [...document.querySelectorAll('#chart .node-foreign-object-div')].some((el) => {
+        let b = el.getBoundingClientRect()
+        return b.top < c.top || b.bottom > c.bottom
+    })
 }
 
 function buildHtml(inp, opt) {
@@ -68,28 +86,42 @@ function buildHtml(inp, opt) {
 ${nodeBoxCss(nodeWidth)}
   .node-foreign-object-div { white-space: normal; } /*引擎容器預設 nowrap 會繼承進盒內使說明無法斷行, 重置之*/
   .lead { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; } /*根盒撐滿 foreignObject*/
+  .lead.fold { height: auto; min-height: 100%; padding: 13px 14px; white-space: normal; overflow-wrap: anywhere; } /*標題或副標放不下時於盒內折行*/
 </style>
 </head>
 <body>
 <div id="chart"></div>
 <script>
   const rows = ${JSON.stringify(rows).replace(/</g, '\\u003c')}
-  const chart = new d3.OrgChart()
-    .container('#chart')
-    .data(rows)
-    .nodeWidth((d) => d.data.w)
-    .nodeHeight((d) => d.data.h)
-    .childrenMargin(() => 44)
-    .siblingsMargin(() => 24)
-    .neighbourMargin(() => 24)
-    .compact(${compact})
-    .duration(0)
-    .buttonContent(() => '') //全展開呈現, 不畫收合鈕
-    .nodeContent((d) => d.data.html)
-    .linkUpdate(function() { d3.select(this).attr('stroke', '${LINE}').attr('stroke-width', 1.5) })
-    .render()
-  chart.expandAll().fit()
-  window.__done = true
+  const fitRows = ${fitRows}
+  const overCanvas = ${overCanvas}
+  const draw = (svgHeight) => {
+    document.querySelector('#chart').innerHTML = ''
+    const chart = new d3.OrgChart()
+    if (svgHeight) chart.svgHeight(svgHeight)
+    return chart
+      .container('#chart')
+      .data(rows.map((r) => ({ ...r }))) //引擎會改寫所給之資料
+      .nodeWidth((d) => d.data.w)
+      .nodeHeight((d) => d.data.h)
+      .childrenMargin(() => 44)
+      .siblingsMargin(() => 24)
+      .neighbourMargin(() => 24)
+      .compact(${compact})
+      .duration(0)
+      .buttonContent(() => '') //全展開呈現, 不畫收合鈕
+      .nodeContent((d) => d.data.html)
+      .linkUpdate(function() { d3.select(this).attr('stroke', '${LINE}').attr('stroke-width', 1.5) })
+      .render()
+      .expandAll()
+  }
+  const finish = () => { window.__done = true }
+  let chart = draw()
+  if (fitRows(rows)) chart = draw()
+  chart.fit({ onCompleted: () => { //縮放由引擎以轉場套用, 完成後方能判定是否超出畫布
+    if (overCanvas()) draw(${height}).fit({ onCompleted: finish })
+    else finish()
+  } })
 </script>
 </body>
 </html>`
@@ -119,11 +151,14 @@ async function waitReady(page, timeout = 15000) {
 
 // gen: hooks.onPage(page) 為測試用接縫, 於頁面建立後、載入 html 前呼叫(供注入網路失敗等情境), 一般呼叫不給
 async function gen(inp, opt, hooks = {}) {
+    if (opt.width * opt.height * SCALE * SCALE > MAX_PIXELS) {
+        throw new Error(`invalid opt.width: must be at most ${MAX_PIXELS / SCALE / SCALE} when multiplied by opt.height`)
+    }
     let html = buildHtml(inp, opt)
     let browser = await wpw.launchChromium() // 經 w-playwright 啟動(無頭 headless shell, 一律加入其守門參數)
     let buf
     try {
-        let page = await browser.newPage({ deviceScaleFactor: 2 }) // 2x 提高清晰度
+        let page = await browser.newPage({ deviceScaleFactor: SCALE }) // 2x 提高清晰度
         if (typeof hooks.onPage === 'function') {
             await hooks.onPage(page)
         }

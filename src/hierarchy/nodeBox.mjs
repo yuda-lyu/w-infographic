@@ -4,6 +4,7 @@ import { esc, iconInner } from '../common/text.mjs'
 // nodeBox: 層級樹之節點盒 HTML 與 CSS, 各產線共用
 //   色帶版式(band): title、icon(色帶左側圓章)、items(條列子項, 先於 desc)、desc、cls
 //   卡片版式(card): title、icon(右上圓章)、desc、cls, 左上編號依兄弟序自動產生
+//   子節點盒寬固定, 文字於盒內折行; 沒有空白之長字串(網址、識別字)亦於盒內斷開, 不被裁切
 
 const ROOT = { bg: '#2f4858', text: '#ffffff', subtext: '#c7d3db' }
 const LINE = '#9aa7b0'
@@ -51,13 +52,13 @@ function nodeBoxCss(nodeWidth) {
   .gbox { display: block; width: ${nodeWidth}px; border: 1.5px solid ${PALETTE.gray}; border-radius: 9px; padding: 0 0 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.10); overflow: hidden; background: #ffffff; color: ${INK.title}; }
   .gbox:not(:has(.gitems)):not(:has(.gd)) { padding-bottom: 0; } /*僅標題之節點不留底部白條, 色帶即整盒*/
   .gt { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 18px; color: #ffffff; padding: 8px 10px; letter-spacing: 1px; }
-  .gtt { min-width: 0; }
+  .gtt { min-width: 0; overflow-wrap: anywhere; }
   .gicon { flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,0.92); display: inline-flex; align-items: center; justify-content: center; color: ${INK.desc}; }
   .gicon svg { width: 15px; height: 15px; display: block; }
   .gitems { padding: 10px 14px 0; text-align: left; }
-  .gitems li { list-style: none; position: relative; padding-left: 13px; font-size: 13.5px; color: ${INK.desc}; line-height: 1.6; }
+  .gitems li { list-style: none; position: relative; padding-left: 13px; font-size: 13.5px; color: ${INK.desc}; line-height: 1.6; overflow-wrap: anywhere; }
   .gitems li::before { content: ''; position: absolute; left: 0; top: 8.5px; width: 5px; height: 5px; border-radius: 50%; background: ${PALETTE.gray}; }
-  .gd { font-size: 13.5px; color: ${INK.desc}; line-height: 1.6; text-align: left; padding: 10px 14px 0; }
+  .gd { font-size: 13.5px; color: ${INK.desc}; line-height: 1.6; text-align: left; padding: 10px 14px 0; overflow-wrap: anywhere; }
 ${clsCss}`
 }
 
@@ -86,8 +87,8 @@ function cardBoxCss(nodeWidth) {
   .gcard .cnum { font-size: 26px; font-weight: 700; line-height: 1; color: color-mix(in srgb, var(--c) 38%, white); letter-spacing: 1px; }
   .gcard .cicon { width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--c) 10%, white); display: inline-flex; align-items: center; justify-content: center; color: var(--c); }
   .gcard .cicon svg { width: 18px; height: 18px; display: block; }
-  .gcard .ct { padding: 8px 16px 0; font-size: 16.5px; font-weight: 700; color: ${INK.title}; letter-spacing: 1px; }
-  .gcard .cd { padding: 7px 16px 15px; font-size: 13px; color: ${INK.desc}; line-height: 1.65; }
+  .gcard .ct { padding: 8px 16px 0; font-size: 16.5px; font-weight: 700; color: ${INK.title}; letter-spacing: 1px; overflow-wrap: anywhere; }
+  .gcard .cd { padding: 7px 16px 15px; font-size: 13px; color: ${INK.desc}; line-height: 1.65; overflow-wrap: anywhere; }
 ${clsCss}`
 }
 

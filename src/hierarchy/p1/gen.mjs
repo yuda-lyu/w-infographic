@@ -1,5 +1,5 @@
 import { gboxHtml, gboxCardHtml, leadHtml, nodeBoxCss, cardBoxCss, LINE } from '../nodeBox.mjs'
-import { renderTrimmed } from '../../common/render.mjs'
+import { renderTrimmed, loadHtml } from '../../common/render.mjs'
 
 // p1: 純 HTML/CSS 階層樹, 以 CSS 偽元素繪連接線、flex 置中排列, 不需網路
 //   兄弟節點一律水平展開, 總寬隨葉節點數線性成長; 葉節點多時改用 p2
@@ -16,11 +16,13 @@ function buildHtml(inp, boxStyle) {
     let treeUl = '.tree ul:not(.gitems)' // 樹骨架之 ul、li, 不含節點盒內之條列子項
     let treeLi = `${treeUl} > li`
 
-    // renderNodes: 遞迴組出子節點清單(li 巢狀 ul)
-    let renderNodes = (nodes) => nodes.map((n, i) => {
-        let sub = (n.children && n.children.length > 0) ? `\n<ul>\n${renderNodes(n.children)}\n</ul>` : ''
-        return `<li>${bCard ? gboxCardHtml(n, i) : gboxHtml(n)}${sub}</li>`
-    }).join('\n')
+    // renderSub: 遞迴組出 n 之子節點清單(li 巢狀 ul); 沒有子節點者不輸出子層, 不留懸空之連接線
+    let renderSub = (n) => {
+        if (!n.children || n.children.length === 0) {
+            return ''
+        }
+        return `\n<ul>\n${n.children.map((c, i) => `<li>${bCard ? gboxCardHtml(c, i) : gboxHtml(c)}${renderSub(c)}</li>`).join('\n')}\n</ul>`
+    }
 
     return `<!doctype html>
 <html lang="zh-Hant">
@@ -48,10 +50,7 @@ ${boxCss}
     <div class="tree">
       <ul>
         <li>
-          ${leadHtml(inp.tree)}
-          <ul>
-${renderNodes(inp.tree.children || [])}
-          </ul>
+          ${leadHtml(inp.tree)}${renderSub(inp.tree)}
         </li>
       </ul>
     </div>
@@ -61,7 +60,7 @@ ${renderNodes(inp.tree.children || [])}
 }
 
 async function gen(inp, opt) {
-    return await renderTrimmed(buildHtml(inp, opt.boxStyle), SELECTOR)
+    return await renderTrimmed(async (page) => await loadHtml(page, buildHtml(inp, opt.boxStyle)), SELECTOR)
 }
 
 export { gen, buildHtml, SELECTOR }

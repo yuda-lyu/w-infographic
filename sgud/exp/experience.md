@@ -50,6 +50,30 @@
 - 變異驗證(鏡像根須含 `toolg/`,否則 `unit-wpwWiring` 之靜態案因讀不到 `toolg` 而於每個變異多 2 個與變異無關之失敗;先跑「無變異」基準確認全綠再判讀):載入時另設全域替身(舊式疊放)這一變異,行為面全綠(鉤子仍在,路由為冪等),只有靜態掃描案抓得到;舊式出口(以全域替身取代鉤子)則由「自設替身直接 `next()`」案單獨抓到.「鉤子不 `await` `routeBrowser`」於補「鉤子失敗」案之前存活(成功路徑上,瀏覽器目標之包裝於首個 `await` 前已同步完成,無差別),先被誤記為等價;獨立複審指出失敗路徑無測試,補「出口鉤子失敗時啟動 reject `E_LAUNCH_HOOK`…」案(替身回假物件、攔截 `console.error`)後,該變異與「失敗者亦計數」「吞錯不重拋」「不印原因」皆由它擊殺——互為備援之等價判斷須各補只有它抓得到之案(skill[role-coder-for-test] §10).
 - 斷網情境之預載:`w-playwright` 之預設匯出為可改寫之普通物件,預載模組包裝 `wpw.launchChromium` 為附加 `--host-resolver-rules=MAP * ~NOTFOUND` 後再呼叫原函數,即使自設替身疊在上面亦全數生效(以 `setBrowserTypeForTest` 之全域替身實作預載則會被測試自設之替身繞過);於發布包沙箱使用時,預載檔須複製進沙箱根,使其解析到沙箱內之 `w-playwright`(放在沙箱外會被解析守門擋下,且為另一份實例).
 
+## 放不下時改版面與輸入檢核統一(2026-12-30,規則帳本 R4、R8、R15)
+
+- 判定文字是否溢出要量文字節點之 `Range.getClientRects()`:元素框不因溢出之文字而變大,以元素框量出之邊界會短報,成品即裁到文字.
+- 同一分頁重複 `page.setContent` 會沿用前次之 `window`:p2 之 `window.__done` 仍為 true(等待立即成立而量到半成品),頂層 `const` 亦重複宣告而使腳本不執行.量 p2 者每次開新分頁.
+- d3-org-chart 之 `svgHeight` 固定 620,不隨容器;`fit()` 以非同步轉場套用縮放,須等 `onCompleted` 才能量位置.
+- p2 之節點高只驗「容得下」驗不出過高:引擎以給定高度算連接線,高於盒者一般佈局之線與盒脫開(長網址者曾達 117px)、compact 之線未對準盒之中線,而所有「不裁切、不重疊」之斷言全綠.斷言須含上界(節點高減盒高未滿 1px),並實際看圖.
+- 平移內容只用整數 px:小數位移會改變全部文字之反鋸齒,使放得下者之輸出也改變.整數平移後瀏覽器分塊繪製仍可能有 ±1 色階之差,對拍時以「平移後逐像素差 ≤ 1」判定.
+- 以色階門檻找內容邊緣時,門檻不可落在光暈、投影之緩坡上:hexagon 單側配置之對側為光暈,門檻 245 附近每差 1 階邊緣移動約 48 像素,同一版面兩次截圖即差 4 像素;改用 235(每階約 1.2 像素)後兩圖相同.先對數個門檻列出邊緣位置,取平坦處.
+- 量測框大於可見範圍不等於被夾斷:hexagon 以 `filter: blur` 模糊之投影,量測框超出畫布而該處已近透明;是否夾斷以截圖四邊之像素判定,不以量測框推論(曾據此加大畫布,反而改變原本正常之輸出).
+- 外接矩形碰到虛線環不等於視覺相壓:要點之圓點貼近環即觸發改版面,使原本正常之標準圖資料於其他起始角度變成直欄;圓點另標記、環只對文字判定後恢復.
+- wsemi `isearr([{}])` 為 false(視為空),不可用於判斷是否給了非空陣列;`cloneData` 為遞迴,複製前須先以迴圈檢核層數,否則過深或循環之輸入用盡呼叫堆疊.
+- 定上限時之崩潰點與像素數無關:p1 為巢狀元素,約 90 層分頁即崩潰;故層數與像素數各設上限.放大試驗由小到大,前一級瀏覽器行程逾 300 MB 即不試下一級.
+- 「不出畫布、不重疊、不壓圖形」之斷言驗不出版面常數改變:折行寬、直欄之位置與間距、放大圓之餘裕各差 1px 仍全綠(變異 `num-pm1` 存活).此類常數另以固定數值之案釘住,預期值由幾何另算,不抄實作之算式.
+- 變異檢查之耗時多在被殺者跑到哪一案:以 mocha `--file` 之根層 `before` 重排各案(快且易判殺者先跑、配合 `--bail`),被殺者由約 40 秒降為約 2 秒,案例集合不變.重排時各 suite 須各自建立鉤子,不可共用:mocha 於每個 suite 結束後清掉其鉤子之函數,共用者之第二個 suite 即紅.重排後先核對基準之案數與紅案為 0.
+- 改前版對照跑新測試時,新增之匯出(常數)須於鏡像補上,否則整檔載入失敗,看不出是哪一案紅;會使改前版截巨圖或展開指數級節點之案不對改前版跑,改以變異驗證.
+
+## 歷輪驗證紀錄(2026-12-30 由 state.md 逐字移入)
+
+- 最近一次驗證(2026-11-04):`npm test`(mocha `--no-parallel`,經測試鎖)43 passing、0 failing(`unit-circles` 7、`unit-entry` 9、`unit-hexagon` 8、`unit-hierarchy` 13、`unit-opt` 6),6 張標準圖逐一比對通過、`testPending` 無新增;`npm pack` 解開後獨立安裝(只用宣告之依賴)同為 43 passing;以 `dist` 載入之 UMD 出圖,6 張標準圖資料之輸出與標準圖位元組相同;植入 23 種單一錯誤之變異,測試皆抓到.eslint 0 error.
+- 標準圖比對度量(2026-11-09 起):pixelmatch 升至 8.0.0(`package.json` devDependencies `^8.0.0`,lock 釘 8.0.0),`test/tools/lib.mjs` 之 `pixelDiff` 選項為 `{ threshold: 0.1, includeAA: false, checkerboard: true }`,容差 `MAX_DIFF` 100 不變(規則帳本 R12).升版後 `npm test`(mocha `--no-parallel`,經測試鎖)43 passing、0 failing(`unit-circles` 7、`unit-entry` 9、`unit-hexagon` 8、`unit-hierarchy` 13、`unit-opt` 6),`testPending` 未產生;6 張標準圖之當次輸出與標準圖位元組相同(8 之差異計數皆 0、RGBA 差異像素皆 0),0 張重產.
+- 改經 w-playwright 啟動 Chromium 後(2026-11-13,規則帳本 R13):`npm test`(mocha `--no-parallel`,經測試鎖)49 passing、0 failing、0 pending(既有 43 + `unit-wpwWiring` 6);6 張標準圖 0 張改變、`testPending` 未產生、`git diff --stat -- test/pics` 無輸出;`node_modules/w-playwright` 為 1.0.1、`playwright-core` 為 1.64.1(精確,由 w-playwright 持有),`node_modules/playwright` 已不存在.以副本(`./tmp` 下,cwd 指向副本)建置之 dist 載入(`require`,`w-playwright` 外部化),5 張不連網之標準圖資料輸出與標準圖位元組相同(p2 另依測試之 pixelmatch 比對通過).錯誤密碼次數於測試前後皆 0(本套件只啟動 headless shell,不啟動真 Chrome、Edge、完整 Chromium).
+- 測試不連 CDN 後(2026-11-25,規則帳本 R14):devDependency 加 `w-package-tools-e2e` `^1.0.51`(裝得 1.0.51;連帶 `package-lock.json` 之 `wsemi` 由 1.9.74 升至 1.9.75,`package.json` 之範圍不變);`npm test`(mocha `--no-parallel`,經測試鎖)**58 passing**、0 failing、0 pending(既有 49 + `unit-cdnLocal` 9);6 張標準圖 0 張改變、`git diff --stat -- test/pics` 無輸出;清空快取後全套每個網址只下載 1 次(`test/_cache/cdn/downloads.jsonl` 3 列、3 個相異網址、1 個行程;4 個行程同時首次取得:1 個取鎖下載、3 個等候);斷網情境(`W_CDN_OFFLINE=1`,Chromium 對所有主機名稱無法解析,快取已備妥)58 passing,修前同情境 44 passing、5 failing(p2 之 5 案);暖快取連跑 5 次全套皆 58 passing,`unit-cdnLocal` 連跑 20 次、`unit-hierarchy` 連跑 10 次皆全綠;`npm pack` 發布包解開、自建 `node_modules`、解析守門下全套 58 passing(快取為冷,下載 3 列);測試端接線之 19 個單點變異全數轉紅;eslint(`test`)0 問題.
+- 出口改用啟動後鉤子後(2026-11-26,規則帳本 R14 之 c):只改測試端(`test/tools/cdn.mjs`、`test/tools/lib.mjs` 註解、`unit-cdnLocal`、`unit-wpwWiring`;`src/`、`package.json`、`script.txt`、標準圖皆未動),以 w-playwright 1.0.6 之 `wpw.onBrowserCreated` 取代自寫之 `launchRouted` 與載入時之全域替身.全套(`mocha --no-parallel`,經測試鎖)**61 passing**、0 failing、0 pending(既有 58 + `unit-cdnLocal` 淨增 3:掃描案拆為二、自設替身 `next()` 案、鉤子失敗案;「繞過出口判漏接」改寫為「鉤子還原後判漏接」);本庫根全套連跑 5 次全綠,7 個測試檔各單檔連跑 5 次全綠;`npm pack` 發布包解開、自建 `node_modules`(無目錄連結)、解析守門(已驗會觸發)、快取為冷:61 passing;斷網情境(預載使 Chromium 對所有主機名稱無法解析、`W_CDN_OFFLINE=1`)61 passing;發布包沙箱、斷網、快取為空:52 passing、2 failing(兩個 `before`,其下 9 案不執行);6 張標準圖 0 張改變;出口變異 26 個(基準全綠)全數轉紅;eslint 0 問題;private-guard CLEAN.
+
 ## 環境
 
 - Git Bash 之 `tar -xzf C:/路徑` 會把 `C:` 當遠端主機而失敗;改用 `/c/路徑`.

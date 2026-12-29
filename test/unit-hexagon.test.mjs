@@ -1,6 +1,6 @@
 import assert from 'assert'
 import WInfographic from '../src/WInfographic.mjs'
-import { buildHtml, SELECTOR } from '../src/hexagon/gen.mjs'
+import { buildHtml } from '../src/hexagon/gen.mjs'
 import { assertBaseline, assertTrimmed, withPage, rectsOf } from './tools/lib.mjs'
 import { hexagonInp, hexagonRightInp } from './tools/data.mjs'
 import { useCdnGuard } from './tools/cdn.mjs'
@@ -113,8 +113,17 @@ describe('hexagon 六邊形資訊圖', function() {
     // 預期畫面: 中心圓徽章「客戶服務」; 左 3 右 3 六邊形立體白卡, 內置圖示; 外側為標題與要點; 左欄青系、右欄藍系線框
     it('預設分派之成品與標準圖', async function() {
         let buf = await WInfographic(hexagonInp, { type: 'hexagon' })
-        await assertTrimmed(buf, buildHtml(hexagonInp), SELECTOR)
+        await assertTrimmed(buf, buildHtml(hexagonInp), { level: 235, sides: ['left', 'right'] }) // 上下緣為底層光暈, 淺於判定之色階
         assertBaseline(buf, 'hexagon-default')
+    })
+
+    // 規格: 成品四邊留白寬度一致, 投影不被畫布夾斷(以像素判定); 底槽有六邊形者(單側 5 項、10 項)亦同
+    it('底槽有六邊形時之四邊留白', async function() {
+        let mk = (n, side) => ({ center: { title: 'a' }, items: Array.from({ length: n }, (_, i) => ({ label: `L${i}`, side })) })
+        for (let [inp, sides] of [[mk(5, 'left'), ['left', 'top', 'bottom']], [mk(5, 'right'), ['right', 'top', 'bottom']], [mk(10), ['left', 'right', 'top', 'bottom']]]) {
+            let buf = await WInfographic(inp, { type: 'hexagon' })
+            await assertTrimmed(buf, buildHtml(inp), { level: 235, max: 70, sides })
+        }
     })
 
     // 預期畫面: 中心圓徽章居左, 右欄 3 項(中上、中、中下)與外側文字, 左側無項目

@@ -1,6 +1,6 @@
 import assert from 'assert'
 import WInfographic from '../src/WInfographic.mjs'
-import { buildHtml as buildP1, SELECTOR } from '../src/hierarchy/p1/gen.mjs'
+import { buildHtml as buildP1 } from '../src/hierarchy/p1/gen.mjs'
 import { buildHtml as buildP2, gen as genP2, waitReady } from '../src/hierarchy/p2/gen.mjs'
 import { isPng, assertBaseline, assertTrimmed, withPage, rectsOf, inkMargins } from './tools/lib.mjs'
 import { treeBandInp, treeCardInp, treeP2Inp } from './tools/data.mjs'
@@ -35,6 +35,21 @@ describe('hierarchy 層級樹', function() {
             assert.ok(kp['研發部'].cx < kp['業務部'].cx && kp['業務部'].cx < kp['行政部'].cx, '兄弟應依序由左至右')
             assert.ok(kp['前端組'].cx < kp['研發部'].cx && kp['後端組'].cx > kp['研發部'].cx, '子節點應置中於父節點下')
         })
+    })
+
+    // 規格: 沒有子節點之節點(含僅根節點)不輸出子層, 其下不留懸空之連接線
+    it('p1 沒有子節點者不留連接線', async function() {
+        for (let boxStyle of ['band', 'card']) {
+            for (let children of [undefined, null, []]) {
+                let r = await withPage(buildP1({ tree: { title: 'r', children } }, boxStyle), async (page) => await page.evaluate(() => ({
+                    ul: document.querySelectorAll('.tree ul').length,
+                    gap: document.querySelector('.tree').getBoundingClientRect().bottom - document.querySelector('.lead').getBoundingClientRect().bottom,
+                })))
+                assert.deepStrictEqual(r, { ul: 1, gap: 0 }, `${boxStyle}: 僅根節點`)
+            }
+            let ul = await withPage(buildP1({ tree: { title: 'r', children: [{ title: 'a', children: [] }, { title: 'b', children: [{ title: 'c' }] }] } }, boxStyle), async (page) => await page.evaluate(() => document.querySelectorAll('.tree ul:not(.gitems)').length))
+            assert.strictEqual(ul, 3, `${boxStyle}: 根層、a 與 b 之層、c 之層`)
+        }
     })
 
     // 規格: 色帶版式 items(條列子項, 先於 desc)、desc、cls; 僅標題之節點不留底部白條; cls 未給或查無(含物件原型成員名如 toString)視為 gray
@@ -110,7 +125,7 @@ describe('hierarchy 層級樹', function() {
     // 預期畫面: 根節點「總經理/營運總部」, 第二層三盒(研發、業務、行政), 研發部下有前端、後端兩盒; 灰色連接線相連; 行政部僅色帶
     it('p1 色帶版式之成品與標準圖', async function() {
         let buf = await WInfographic(treeBandInp, { type: 'hierarchy' })
-        await assertTrimmed(buf, buildP1(treeBandInp, 'band'), SELECTOR)
+        await assertTrimmed(buf, buildP1(treeBandInp, 'band'))
         assertBaseline(buf, 'hierarchy-p1-band')
     })
 
@@ -125,21 +140,22 @@ describe('hierarchy 層級樹', function() {
 
         useCdnEnsure()
 
-        // 規格: p2 自動 fit 進固定畫布; 節點不重疊; 估算之節點高足以容納內容(不遭裁切); compact 收摺省寬
-        it('p2 節點不重疊、內容不遭裁切、compact 較窄', async function() {
+        // 規格: p2 自動 fit 進固定畫布; 節點不重疊; 節點高依頁面實測, 恰容得下盒(不足者內容被裁切, 過高者連接線與盒脫開); compact 收摺省寬
+        it('p2 節點不重疊、節點高恰容得下盒、compact 較窄', async function() {
             let measure = async (opt) => await withPage(buildP2(treeP2Inp, opt), async (page) => {
                 let boxes = await rectsOf(page, '.gbox')
-                let clipped = await page.evaluate(() => [...document.querySelectorAll('.gbox')].filter((b) => {
+                let spares = await page.evaluate(() => [...document.querySelectorAll('.gbox')].map((b) => {
                     let fo = b.closest('foreignObject')
-                    return b.scrollHeight > Number(fo.getAttribute('height'))
-                }).length)
-                return { boxes, clipped }
+                    return Number(fo.getAttribute('height')) - parseFloat(getComputedStyle(b).height) // 含邊框之實際高度(scrollHeight 不含邊框)
+                }))
+                return { boxes, spares }
             }, p2Page)
             let compact = await measure(P2_OPT)
             let wide = await measure({ nodeWidth: 196, width: 1300, height: 640, compact: false })
             for (let r of [compact, wide]) {
                 assert.strictEqual(r.boxes.length, 7)
-                assert.strictEqual(r.clipped, 0, '節點內容遭裁切')
+                assert.strictEqual(r.spares.length, 7)
+                assert.ok(r.spares.every((v) => v >= 0 && v < 1), `節點高減盒高應為 0 以上、未滿 1px, 得 ${r.spares}`)
                 for (let i = 0; i < r.boxes.length; i++) {
                     for (let j = i + 1; j < r.boxes.length; j++) {
                         assert.ok(!overlaps(r.boxes[i], r.boxes[j]), `節點 ${i}、${j} 重疊`)

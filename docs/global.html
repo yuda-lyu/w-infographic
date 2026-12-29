@@ -140,13 +140,15 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>產製資訊圖 PNG</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>產製資訊圖 PNG</p>
+<p>呼叫當下即讀畢 inp 與 opt 並取副本,其後呼叫端再改動兩者不影響本次結果,兩者亦不被改動
+文字放不下時於盒內或可用寬度內折行並調整版面(放大圓、要點改為左右直欄並以引線連回),不裁切;原本放得下之內容版面不變</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WInfographic.mjs.html">WInfographic.mjs</a>, <a href="WInfographic.mjs.html#line85">line 85</a>
+        <a href="WInfographic.mjs.html">WInfographic.mjs</a>, <a href="WInfographic.mjs.html#line54">line 54</a>
     </li></ul></dd>
     
 
@@ -255,7 +257,7 @@ fs.writeFileSync('circles.png', buf)
 
             
 
-            <td class="description last"><p>輸入正規化繪圖數據物件,格式依 opt.type:circles、hexagon 為 { center: { title }, items: [{ label, icon?, cls?, notes? }] }(hexagon 之項目另可給 side);hierarchy 為 { tree: { title, subtitle?, icon?, children: [{ title, desc?, items?, icon?, cls?, children? }] } }</p></td>
+            <td class="description last"><p>輸入正規化繪圖數據物件,格式依 opt.type:circles、hexagon 為 { center: { title }, items: [{ label, icon?, cls?, notes? }] }(hexagon 之項目另可給 side);hierarchy 為 { tree: { title, subtitle?, icon?, children?: [{ title, desc?, items?, icon?, cls?, children? }] } }.notes、items(節點之條列)、children 只有 undefined 與 null 視為未給,其餘非陣列者拋錯;層級樹至多 50 層、2000 個節點,不得循環參照</p></td>
         </tr>
 
     
@@ -279,7 +281,7 @@ fs.writeFileSync('circles.png', buf)
 
             
 
-            <td class="description last"><p>輸入設定物件</p>
+            <td class="description last"><p>輸入設定物件,須為一般物件並只讀其自有鍵,給了而非一般物件者拋錯</p>
                 <h6>Properties</h6>
                 
 
@@ -381,7 +383,7 @@ fs.writeFileSync('circles.png', buf)
                 </td>
             
 
-            <td class="description last"><p>輸入 circles 之首個外圓角度數字或數字字串(度,-90 為正上方,順時針遞增),非有效數字(含 Infinity)或絕對值超過 360000 視為未給,預設 -90</p></td>
+            <td class="description last"><p>輸入 circles 之首個外圓角度數字或數字字串(度,-90 為正上方,順時針遞增,相差 360 之倍數者結果相同),非有效數字(含 Infinity)或絕對值超過 360000 視為未給,預設 -90</p></td>
         </tr>
 
     
@@ -504,7 +506,7 @@ fs.writeFileSync('circles.png', buf)
                 </td>
             
 
-            <td class="description last"><p>輸入 hierarchy p2 之子節點盒寬正整數或其字串(px),非正整數視為未給,預設 196</p></td>
+            <td class="description last"><p>輸入 hierarchy p2 之子節點盒寬整數或其字串(px),範圍 80 至 1000,非整數或超出範圍視為未給,預設 196</p></td>
         </tr>
 
     
@@ -547,7 +549,7 @@ fs.writeFileSync('circles.png', buf)
                 </td>
             
 
-            <td class="description last"><p>輸入 hierarchy p2 之畫布寬正整數或其字串(px),非正整數視為未給,預設 1300</p></td>
+            <td class="description last"><p>輸入 hierarchy p2 之畫布寬整數或其字串(px),範圍 200 至 5000,非整數或超出範圍視為未給,預設 1300;與 opt.height 相乘不得超過 12500000</p></td>
         </tr>
 
     
@@ -590,7 +592,7 @@ fs.writeFileSync('circles.png', buf)
                 </td>
             
 
-            <td class="description last"><p>輸入 hierarchy p2 之畫布高正整數或其字串(px),非正整數視為未給,預設 640</p></td>
+            <td class="description last"><p>輸入 hierarchy p2 之畫布高整數或其字串(px),範圍 200 至 5000,非整數或超出範圍視為未給,預設 640</p></td>
         </tr>
 
     
@@ -634,6 +636,86 @@ fs.writeFileSync('circles.png', buf)
         </tr>
 
     
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否告知被視為未給之設定值與未知之設定鍵布林值,預設 false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>console.warn</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入 opt.debug 為 true 時之告知函數,預設 console.warn</p></td>
+        </tr>
+
+    
     </tbody>
 </table>
 
@@ -663,7 +745,7 @@ fs.writeFileSync('circles.png', buf)
 
         
 <div class="param-desc">
-    <p>回傳 Promise,resolve 回傳 PNG 圖之 Buffer,reject 回傳錯誤訊息(inp 或 opt.type 不合、hexagon 單側超過 5 項、p2 無法連線載入繪圖庫時; 瀏覽器啟動失敗時為 w-playwright 之錯誤, 其 code 如 E_BROWSER_MISSING 表受管瀏覽器未安裝, 請先 await wpw.ensureChromium())</p>
+    <p>回傳 Promise,resolve 回傳 PNG 圖之 Buffer(2 倍解析度),reject 回傳錯誤訊息:inp 或 opt 不合時為 'invalid &lt;名稱&gt;: must …'(固定詞彙,不含輸入值;含 hexagon 單側超過 5 項、內容過多而使圖超過 50000000 像素);p2 無法連線載入繪圖庫時指出缺哪個庫;瀏覽器啟動失敗時為 w-playwright 之錯誤,其 code 如 E_BROWSER_MISSING 表受管瀏覽器未安裝,請先 await wpw.ensureChromium()</p>
 </div>
 
 
@@ -705,7 +787,7 @@ fs.writeFileSync('circles.png', buf)
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 07:44:03 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 05:55:37 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

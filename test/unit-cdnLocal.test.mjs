@@ -10,7 +10,7 @@ import WInfographic from '../src/WInfographic.mjs'
 import { buildHtml as buildP2 } from '../src/hierarchy/p2/gen.mjs'
 import { withPage, requestsOf } from './tools/lib.mjs'
 import { circlesInp, treeP2Inp } from './tools/data.mjs'
-import { cdn, makeCdn, launchCount, hookInstalled, withoutHook, servedUrls, useCdnGuard, useCdnEnsure, FP_MANIFEST } from './tools/cdn.mjs'
+import { cdn, makeCdn, launchCount, hookInstalled, servedUrls, useCdnGuard, useCdnEnsure, FP_MANIFEST } from './tools/cdn.mjs'
 
 const __dir = path.dirname(fileURLToPath(import.meta.url))
 const DIR_SRC = path.resolve(__dir, '../src')
@@ -53,7 +53,7 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
     //   站點全集自檔案系統掃(非手列), 新增測試檔漏接線即轉紅; 只認行首之呼叫(註解內之字樣不算), 以 file 為單位(同檔多個 describe 只呼叫一次者不在掃描範圍)
     it('會啟動瀏覽器之測試檔皆接線 useCdnGuard、p2 者接線 useCdnEnsure', function() {
         let files = readTests()
-        let reLaunch = /\b(WInfographic|withPage|requestsOf|launchChromium)\(/
+        let reLaunch = /\b(WInfographic|withPage|requestsOf|inspect|launchChromium)\(/
         let reP2 = /\b(buildP2|genP2)\b|mode:\s*'p2'/
         let nLaunch = 0
         let nP2 = 0
@@ -70,10 +70,11 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
         assert.ok(files.length >= 7 && nLaunch >= 6 && nP2 >= 2, `掃描範圍可能壞了(測試檔 ${files.length}、啟動瀏覽器者 ${nLaunch}、p2 者 ${nP2})`)
     })
 
-    // 規格(R14 之 c): 單一啟動出口＝test/tools/cdn.mjs 以 w-playwright 之啟動後鉤子掛 cdn.routeBrowser, 註冊集中於該檔一處(鉤子已掛); 不再於載入時設全域啟動替身(替身為替換非疊放, 疊上去會使自設替身之 next() 繞過它);
-    //   測試檔不各自註冊鉤子(本檔之獨立實例案除外, 於該案內還原). 站點全集自檔案系統掃; 註解行不算, 正則與範例以拼接組成避免本檔被自己命中
-    it('出口鉤子已掛且註冊集中於 test/tools/cdn.mjs 一處、載入時不設全域啟動替身', function() {
+    // 規格(R14 之 c): 單一啟動出口＝test/tools/cdn.mjs 以 cdn.install({ wpw }) 安裝, 集中於該檔一處; 不自行以 w-playwright 之啟動後鉤子掛路由, 亦不於載入時設全域啟動替身(替身為替換非疊放, 疊上去會使自設替身之 next() 繞過它);
+    //   測試檔不各自安裝(本檔之獨立實例案除外, 於該案內還原); 共用層之 inspect 於函數內設替身並還原, 為唯一例外. 站點全集自檔案系統掃; 註解行不算, 正則與範例以拼接組成避免本檔被自己命中
+    it('出口已安裝且集中於 test/tools/cdn.mjs 一處、載入時不設全域啟動替身', function() {
         let hookCall = new RegExp('\\bonBrowserCre' + 'ated\\b', 'g') // 程式碼行中任何提及之處皆算(不限接收者名稱、括號呼叫或索引寫法、解構別名)
+        let instCall = new RegExp('\\.inst' + 'all\\(', 'g')
         let stubCall = new RegExp('\\bsetBrowserTypeFor' + 'Test\\b', 'g')
         let codeOf = (s) => s.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n') // 去掉整行註解(行註解與區塊註解行)
         let count = (re, s) => (codeOf(s).match(re) || []).length
@@ -81,27 +82,21 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
         let tools = fs.readdirSync(dirTools).filter((n) => /\.mjs$/.test(n)).map((n) => [`tools/${n}`, fs.readFileSync(path.join(dirTools, n), 'utf8')])
         let tests = readTests()
         assert.ok(tools.length >= 3 && tests.length >= 7, `掃描範圍可能壞了(tools ${tools.length}、測試檔 ${tests.length})`)
-        // 出口檔: 恰一處註冊, 其鉤子對瀏覽器掛主實例之路由, 載入時不設全域替身
-        let sCdn = tools.find(([n]) => n === 'tools/cdn.mjs')[1]
-        assert.strictEqual(count(hookCall, sCdn), 1, 'tools/cdn.mjs 須恰有一處註冊啟動後鉤子')
-        assert.ok(/\bcdn\.routeBrowser\(/.test(codeOf(sCdn)), '出口鉤子須對瀏覽器掛主實例之 cdn.routeBrowser')
-        // 其餘 test/tools 之檔不註冊鉤子、不設啟動替身(載入即設之全域替身會使測試自設之替身繞過出口)
+        for (let [n, s] of [...tools, ...tests]) {
+            assert.strictEqual(count(hookCall, s), 0, `${n} 不得自行註冊啟動後鉤子(由 cdn.install 負責)`)
+            let nInst = ['tools/cdn.mjs', 'unit-cdnLocal.test.mjs'].includes(n) ? 1 : 0
+            assert.strictEqual(count(instCall, s), nInst, `${n} 安裝出口之處數須為 ${nInst}(集中於 tools/cdn.mjs; 本檔之獨立實例案除外)`)
+        }
         for (let [n, s] of tools) {
-            assert.strictEqual(count(stubCall, s), 0, `${n} 不得設啟動替身`)
-            if (n !== 'tools/cdn.mjs') {
-                assert.strictEqual(count(hookCall, s), 0, `${n} 不得註冊啟動後鉤子(集中於 tools/cdn.mjs)`)
-            }
+            let nStub = n === 'tools/lib.mjs' ? 1 : 0
+            assert.strictEqual(count(stubCall, s), nStub, `${n} 設啟動替身之處數須為 ${nStub}(共用層之 inspect 除外)`)
         }
-        // 測試檔: 只有本檔之獨立實例案註冊(恰 1 處), 其餘不註冊
-        for (let [n, s] of tests) {
-            let expected = n === 'unit-cdnLocal.test.mjs' ? 1 : 0
-            assert.strictEqual(count(hookCall, s), expected, `${n} 註冊啟動後鉤子之處數須為 ${expected}(集中於 tools/cdn.mjs; 本檔之獨立實例案除外)`)
-        }
-        // 對照(防空集合): 正則抓得到各種註冊與替身寫法(直接呼叫、別名接收者、解構別名、括號索引)、抓不到註解行與同名前綴之他名
+        assert.ok(/^cdn\.inst.ll\(\{ wpw \}\)$/m.test(tools.find(([n]) => n === 'tools/cdn.mjs')[1]), '出口檔須於載入時安裝主實例')
+        // 對照(防空集合): 正則抓得到各種註冊、安裝與替身寫法(直接呼叫、別名接收者、解構別名、括號索引)、抓不到註解行與同名前綴之他名
         assert.strictEqual(count(hookCall, 'wpw.onBrowserCre' + 'ated(fn)'), 1)
-        assert.strictEqual(count(hookCall, 'w.onBrowserCre' + 'ated(fn)'), 1)
         assert.strictEqual(count(hookCall, 'let { onBrowserCre' + 'ated: reg } = wpw'), 1)
         assert.strictEqual(count(hookCall, 'wpw[\'onBrowserCre' + 'ated\'](fn)'), 1)
+        assert.strictEqual(count(instCall, 'iso.inst' + 'all({ wpw })'), 1)
         assert.strictEqual(count(stubCall, 'wpw.setBrowserTypeFor' + 'Test({})'), 1)
         assert.strictEqual(count(hookCall, '// wpw.onBrowserCre' + 'ated(fn)\nlet x = 1'), 0)
         assert.strictEqual(count(hookCall, '/*\n * wpw.onBrowserCre' + 'ated(fn)\n */\nlet x = 1'), 0)
@@ -126,7 +121,7 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
         }
     })
 
-    // 規格(R14 之 c): 鉤子套在 wpw.launchChromium 最終回傳之瀏覽器上, 與 setBrowserTypeForTest(替換)正交——測試自設之啟動替身內直接呼叫 next() 或 next(o) 之瀏覽器仍已掛路由, 且各計數 1 次(next(o) 之內層不另外套)
+    // 規格(R14 之 c): 出口套在 wpw.launchChromium 最終回傳之瀏覽器上, 與 setBrowserTypeForTest(替換)正交——測試自設之啟動替身內直接呼叫 next() 或 next(o) 之瀏覽器仍已掛路由, 且各計數 1 次(next(o) 之內層不另外套)
     it('自設啟動替身內直接呼叫 next()、next(o) 啟動之瀏覽器仍已掛路由', async function() {
         assert.ok(hookInstalled(), '前提: 出口鉤子已掛')
         let forms = [
@@ -160,7 +155,7 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
         }
     })
 
-    // 規格(R14 之 c): 出口鉤子失敗(routeBrowser 拋錯)時, 啟動以固定詞彙之 E_LAUNCH_HOOK reject, w-playwright 先關閉該瀏覽器, 不計入 launchCount, 原因印到 stderr(w-playwright 不外露原錯誤, 故須自己印);
+    // 規格(R14 之 c): 出口鉤子失敗(routeBrowser 拋錯)時, 啟動以固定詞彙之 E_LAUNCH_HOOK reject, w-playwright 先關閉該瀏覽器, 不計入 launchCount, 原因印到 stderr(w-playwright 不外露原錯誤, 由 cdn.install 印出);
     //   以替身回傳不具 Playwright 介面之假物件(含計數之 close)觸發 routeBrowser 之參數檢測(E_CDN_ARG); 暫時攔截 console.error 以斷言原因確被印出, 結束即還原
     it('出口鉤子失敗時啟動 reject E_LAUNCH_HOOK、瀏覽器先被關閉、不計數、原因印到 stderr', async function() {
         assert.ok(hookInstalled(), '前提: 出口鉤子已掛')
@@ -188,14 +183,14 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
         assert.ok(err && err.code === 'E_LAUNCH_HOOK', '鉤子失敗須使啟動以 E_LAUNCH_HOOK reject')
         assert.strictEqual(closed, 1, '鉤子失敗時須先關閉該瀏覽器恰 1 次')
         assert.strictEqual(launchCount(), n, '鉤子失敗者不得計入 launchCount')
-        assert.ok(logs.some((l) => /啟動後鉤子掛 CDN 本地副本路由失敗: createCdnLocal: \S/.test(l)), `原因須印到 stderr: ${JSON.stringify(logs)}`)
+        assert.ok(logs.some((l) => /^createCdnLocal\.install: 掛路由失敗\(code E_CDN_ARG\): \S/.test(l)), `原因須印到 stderr: ${JSON.stringify(logs)}`)
     })
 
     // 鑑別力(對照): 出口鉤子還原後啟動之瀏覽器不掛路由(cdn.isRouted 為 false、不計數), 測試共用層之 isRouted 斷言須判為漏接(而非靜默放行); 暫時移除者須於案內復掛(復掛後啟動者已掛)
     it('出口鉤子還原後啟動之瀏覽器未掛路由並被判為漏接', async function() {
         assert.ok(hookInstalled(), '前提: 出口鉤子已掛')
         let n = launchCount()
-        await withoutHook(async () => {
+        await cdn.suspendInstall(async () => {
             assert.strictEqual(hookInstalled(), false, '暫時移除期間鉤子須為未掛')
             let browser = await wpw.launchChromium()
             try {
@@ -260,11 +255,11 @@ describe('測試不連 CDN(createCdnLocal 之接線)', function() {
 
     // 鑑別力(對照): 清單外之外部請求被中止並記錄, 瀏覽器關閉時拋 E_CDN_EXTERNAL(使測試失敗); 以獨立實例承接, 不污染本檔之違規標記
     //   外部網址用 .invalid(不可解析, 路由於解析前攔截)
-    //   獨立實例以其自己之啟動後鉤子掛路由: 啟動前暫時移除出口之鉤子(否則同一瀏覽器亦由主實例路由, 違規會記入主實例), 啟動後即還原該鉤子, 出口鉤子由 withoutHook 復掛
+    //   獨立實例自行安裝: 啟動前暫停主實例之安裝(同一行程只容許一個實例安裝, 且否則違規會記入主實例), 啟動後即還原, 主實例由 suspendInstall 復裝
     it('清單外之外部請求被中止並使測試失敗', async function() {
         let iso = makeCdn()
-        let browser = await withoutHook(async () => {
-            let restoreIso = wpw.onBrowserCreated((t) => iso.routeBrowser(t))
+        let browser = await cdn.suspendInstall(async () => {
+            let restoreIso = iso.install({ wpw })
             try {
                 return await wpw.launchChromium()
             }
