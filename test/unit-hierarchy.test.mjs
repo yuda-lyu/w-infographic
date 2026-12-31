@@ -2,6 +2,7 @@ import assert from 'assert'
 import WInfographic from '../src/WInfographic.mjs'
 import { buildHtml as buildP1 } from '../src/hierarchy/p1/gen.mjs'
 import { buildHtml as buildP2, gen as genP2, waitReady } from '../src/hierarchy/p2/gen.mjs'
+import { esc, escBr } from '../src/common/text.mjs'
 import { isPng, assertBaseline, assertTrimmed, withPage, rectsOf, inkMargins } from './tools/lib.mjs'
 import { treeBandInp, treeCardInp, treeP2Inp } from './tools/data.mjs'
 import { useCdnGuard, useCdnEnsure } from './tools/cdn.mjs'
@@ -111,6 +112,17 @@ describe('hierarchy 層級樹', function() {
 
     // 規格: 文字逃逸不成為 HTML(不產生標籤、不解碼字元參照), 顯示之文字與輸入逐字相同
     it('文字逃逸', async function() {
+        // esc: 六個 HTML 特殊字元皆轉為字元參照, 其餘字元原樣; 非字串者轉為字串, undefined 與 null 為空字串
+        for (let ch of ['&', '<', '>', '"', '\'', '`']) {
+            assert.match(esc(ch), /^&[#\w]+;$/)
+        }
+        assert.strictEqual(esc('中文 a\n１'), '中文 a\n１')
+        assert.deepStrictEqual([0, 5, false, '', undefined, null].map(esc), ['0', '5', 'false', '', '', ''])
+        assert.strictEqual(escBr('a\n<'), `a<br>${esc('<')}`)
+        let mix = '"雙" \'單\' `反` & &quot; &#x27;'
+        let texts = await withPage(buildP1({ tree: { title: mix, subtitle: mix, children: [{ title: mix, desc: mix, items: [mix, 0] }] } }, 'band'), async (page) => await page.evaluate(() => ['.lead .lt', '.lead .ls', '.gtt', '.gd', '.gitems li', '.gitems li:last-child'].map((s) => document.querySelector(s).textContent)))
+        assert.deepStrictEqual(texts, [mix, mix, mix, mix, mix, '0'])
+
         let inp = { tree: { title: '<i>r</i>', subtitle: '<u>s</u>', children: [{ title: '<b>A</b>', desc: '<b>d</b>&lt;', items: ['<b>i</b>'] }] } }
         await withPage(buildP1(inp, 'band'), async (page) => {
             let r = await page.evaluate(() => ({

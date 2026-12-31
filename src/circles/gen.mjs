@@ -190,6 +190,8 @@ async function layout(page, inp, startAngle) {
 }
 
 async function gen(inp, opt) {
+    let { W, H } = geoOf(inp, opt.startAngle, LAY)
+    assertCanvas(W, H) // 起始版面即超過像素上限者(外圓過多), 於啟動瀏覽器之前拒絕
     return await renderTrimmed(async (page) => await layout(page, inp, opt.startAngle), SELECTOR)
 }
 

@@ -1,5 +1,5 @@
 import isestr from 'wsemi/src/isestr.mjs'
-import isobj from 'wsemi/src/isobj.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import cloneData from 'wsemi/src/cloneData.mjs'
 
 // checkInp: 檢核繪圖數據並回傳其副本; 全程同步, 呼叫後呼叫端再改動 inp 不影響本次結果, 檢核與繪製用同一份
@@ -9,7 +9,13 @@ import cloneData from 'wsemi/src/cloneData.mjs'
 const MAX_DEPTH = 50 // 層級樹之層數上限(根節點為第 1 層); 實測 p1 約 90 層時瀏覽器分頁崩潰, 量測見 sgud/rule/rulebook.md R15
 const MAX_NODES = 2000 // 層級樹之節點總數上限(同一節點被引用多次者逐次計)
 
-const invalid = (name, desc) => new Error(`invalid ${name}: must ${desc}`)
+const OWN = new WeakSet() // 本檔所拋之錯誤, 用以與輸入之存取器所拋者區分(不讀取他人錯誤之內容)
+
+const invalid = (name, desc) => {
+    let err = new Error(`invalid ${name}: must ${desc}`)
+    OWN.add(err)
+    return err
+}
 
 const isGiven = (v) => v !== undefined && v !== null
 
@@ -27,8 +33,9 @@ function checkText(v, name) {
     }
 }
 
+// checkObj: 一般物件(含 null 原型); 類別實例、只有繼承鍵者不收, 其存取器不經讀取
 function checkObj(v, name) {
-    if (!isobj(v)) {
+    if (!isPlainObj(v)) {
         throw invalid(name, 'be an object')
     }
 }
@@ -64,7 +71,7 @@ function checkTree(tree) {
     while (stack.length > 0) {
         let e = stack.pop()
         let n = e.n
-        if (!isobj(n)) {
+        if (!isPlainObj(n)) {
             throw invalid(pathOf(e), 'be an object')
         }
         if (!isestr(n.title)) {
@@ -91,26 +98,25 @@ function checkTree(tree) {
 
 // checkInp: 依圖種檢核 inp 之副本並回傳該副本; 樹於複製前先檢核層數(複製為遞迴, 過深者會用盡呼叫堆疊)
 function checkInp(inp, type) {
-    checkObj(inp, 'inp')
     let isTree = type === 'hierarchy'
-    let r
     try {
+        checkObj(inp, 'inp')
         if (isTree) {
             checkTree(inp.tree)
         }
-        r = cloneData(inp)
+        let r = cloneData(inp)
+        if (isTree) {
+            checkTree(r.tree)
+        }
+        else {
+            checkCenterItems(r)
+        }
+        return r
     }
     catch (err) {
-        // 讀取時拋錯(存取器)或其他欄位過深而無法複製者, 不外露原錯誤
-        throw err instanceof Error && /^invalid inp/.test(err.message) ? err : invalid('inp', 'be a readable object')
+        // 非本檔所拋者(存取器拋錯, 含副本仍保留之原型上者; 其他欄位過深而無法複製)不外露原錯誤
+        throw OWN.has(err) ? err : invalid('inp', 'be a readable object')
     }
-    if (isTree) {
-        checkTree(r.tree)
-    }
-    else {
-        checkCenterItems(r)
-    }
-    return r
 }
 
 export default checkInp

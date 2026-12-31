@@ -346,6 +346,55 @@ describe('長文字之版面與畫布上限', function() {
             }
         })
 
+        // 規格: 內容依所給之 height 縮放; 受高度所限之樹, height 愈大內容愈大
+        //   引擎之 fit 於內容四周各留 50 單位後占繪圖高之 90%, 繪圖高為 height 減 20(預設 640 者為 620); 期望之縮放由此幾何算出
+        it('較大之 height 依所給之高放大內容', async function() {
+            let chain = null
+            for (let title of ['己', '戊', '丁', '丙', '乙', '甲']) {
+                chain = { title, children: chain ? [chain] : [] }
+            }
+            let inp = { tree: { title: '門市', children: [chain] } }
+            await withPage('<p>', async (page0) => {
+                await Promise.all([[600, 620], [640, 620], [641, 621], [880, 860], [2000, 1980]].map(async ([height, svgH]) => {
+                    let page = await page0.context().browser().newPage({ viewport: { width: 1280, height: 720 } }) // 各高度各開新分頁, 視窗同產品端
+                    await page.setContent(buildP2(inp, { ...P2, height }), { waitUntil: 'load' })
+                    await p2Page.ready(page)
+                    let r = await page.evaluate(() => {
+                        let c = document.querySelector('#chart').getBoundingClientRect()
+                        let bs = [...document.querySelectorAll('#chart .node-foreign-object')].map((el) => ({ q: el.getBoundingClientRect(), w: Number(el.getAttribute('width')) }))
+                        let top = Math.min(...bs.map((b) => b.q.top))
+                        let bottom = Math.max(...bs.map((b) => b.q.bottom))
+                        return { n: bs.length, scale: bs[0].q.width / bs[0].w, tall: bottom - top, inside: top >= c.top && bottom <= c.bottom }
+                    })
+                    assert.equal(r.n, 7)
+                    assert.ok(r.inside, `height ${height} 之內容須在畫布內`)
+                    let exp = 0.9 * svgH / (r.tall / r.scale + 100)
+                    assert.ok(Math.abs(r.scale - exp) < 5e-4, `height ${height} 之縮放 ${r.scale}, 應為 ${exp}`)
+                }))
+            })
+            // 經入口函數出圖: 未給 height 同 640; 成品之內容高隨 height 等比
+            let run = async (o) => {
+                let m = inkMargins(await WInfographic(inp, { type: 'hierarchy', mode: 'p2', ...o }))
+                return m.height - m.top - m.bottom
+            }
+            let [def, h640, h880, h2000] = [await run({}), await run({ height: 640 }), await run({ height: 880 }), await run({ height: 2000 })]
+            assert.equal(def, h640)
+            assert.ok(Math.abs(h880 / h640 - 860 / 620) < 0.01, `880 與 640 之比 ${h880 / h640}`)
+            assert.ok(Math.abs(h2000 / h640 - 1980 / 620) < 0.02, `2000 與 640 之比 ${h2000 / h640}`)
+        })
+
+        // 規格: 受寬度所限之樹, 加大 height 不改變內容大小
+        it('受寬度所限者加大 height 不改變內容大小', async function() {
+            let inp = { tree: { title: '門市', children: Array.from({ length: 7 }, (_, i) => ({ title: `第${i + 1}店` })) } }
+            let size = async (height) => {
+                let { left, right, top, bottom, width, height: h } = inkMargins(await WInfographic(inp, { type: 'hierarchy', mode: 'p2', height }))
+                return [width - left - right, h - top - bottom]
+            }
+            let a = await size(640)
+            let b = await size(2000)
+            assert.ok(Math.abs(a[0] - b[0]) <= 2 && Math.abs(a[1] - b[1]) <= 2, `${a} 與 ${b}`)
+        })
+
         // 規格: width 與 height 各在上限內而相乘超過畫布像素上限者, 於啟動瀏覽器前拒絕
         it('width 乘 height 超過像素上限者拒絕', async function() {
             await assert.rejects(() => WInfographic({ tree: { title: 'r' } }, { type: 'hierarchy', mode: 'p2', width: 5000, height: 2501 }), { message: 'invalid opt.width: must be at most 12500000 when multiplied by opt.height' })

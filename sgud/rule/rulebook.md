@@ -29,13 +29,14 @@
 
 ## R4 輸入檢核
 
-- 規則:(a)必要輸入(`inp`、`opt.type`、各圖種之必要欄位)不合即拋錯,訊息為 dspec〈輸入參數之檢測機制〉V19 之固定詞彙 `invalid <名稱>: must …`,名稱帶索引或鍵名(如 `inp.tree.children[1].items`),不回顯輸入值(V20);(b)`opt` 只收一般物件並只讀自有鍵,給了而非一般物件者拋錯(V4);其餘鍵為非預期之輸入時視為未給,改用預設;(c)數字類鍵以 wsemi `getOptReader` 之 `rd.num`、`rd.int`(有效數字與安全整數,含數字字串,不含 Infinity、NaN、十六進位字串)檢測,轉換後使用,不用 `isnum`/`ispint`(收 Infinity 與 `'0x10'`);(d)不改動呼叫端之 `inp`、`opt`,並於第一個 `await` 之前同步讀畢、取副本(wsemi `cloneData`),檢核與繪製用同一份,呼叫後呼叫端再改動不影響結果;(e)`opt.debug` 為 `true` 時由 `getOptReader` 告知視為未給之值與未知之鍵(`opt.funLog`,未給則 console.warn);(f)是否為空陣列以 `length` 判定,不用 wsemi `isearr`(視 `[{}]` 為空),元素缺欄位另給該元素之訊息;(g)層級樹以迴圈走訪檢核,層數與節點數超過上限(含循環參照)者拒絕,先於遞迴之複製.
-- 單一擁有者:`opt` 之正規化只在 `src/common/normOpt.mjs`;`inp` 之檢核與取副本只在 `src/common/checkInp.mjs`,hexagon 每側至多 5 項在 `src/hexagon/gen.mjs`(`geoOf`),整張圖之像素上限在 `src/common/render.mjs`(`assertCanvas`).
+- 規則:(a)必要輸入(`inp`、`opt.type`、各圖種之必要欄位)不合即拋錯,訊息為 dspec〈輸入參數之檢測機制〉V19 之固定詞彙 `invalid <名稱>: must …`,名稱帶索引或鍵名(如 `inp.tree.children[1].items`),不回顯輸入值(V20);(b)`opt` 只收一般物件並只讀自有鍵,給了而非一般物件者拋錯(V4);其餘鍵為非預期之輸入時視為未給,改用預設;(c)數字類鍵以 wsemi `getOptReader` 之 `rd.num`、`rd.int`(有效數字與安全整數,含數字字串,不含 Infinity、NaN、十六進位字串)檢測,轉換後使用,不用 `isnum`/`ispint`(收 Infinity 與 `'0x10'`);(d)不改動呼叫端之 `inp`、`opt`,並於第一個 `await` 之前同步讀畢、取副本(wsemi `cloneData`),檢核與繪製用同一份,呼叫後呼叫端再改動不影響結果;(e)`opt.debug` 為 `true` 時由 `getOptReader` 告知視為未給之值與未知之鍵(`opt.funLog`,未給則 console.warn);(f)是否為空陣列以 `length` 判定,不用 wsemi `isearr`(視 `[{}]` 為空),元素缺欄位另給該元素之訊息;(g)層級樹以迴圈走訪檢核,層數與節點數超過上限(含循環參照)者拒絕,先於遞迴之複製;(h)`inp`、`center`、`items` 各元素、`tree` 與其各節點以 wsemi `isPlainObj` 判定,只收一般物件(含 null 原型),類別實例與只有繼承鍵者拒收;複製前後之檢核在同一層保護內,非本檔所拋之錯誤一律改為 `invalid inp: must be a readable object`(以 `OWN` 辨識本檔所拋者,不比對訊息文字);(i)不需量測頁面即可判定之輸入錯誤,一律於啟動瀏覽器之前拒絕.
+- 單一擁有者:`opt` 之正規化只在 `src/common/normOpt.mjs`;`inp` 之檢核與取副本只在 `src/common/checkInp.mjs`,hexagon 每側至多 5 項在 `src/hexagon/gen.mjs`(`geoOf`),整張圖之像素上限在 `src/common/render.mjs`(`assertCanvas`).p2 之像素上限另在 `src/hierarchy/p2/gen.mjs` 之 `gen`,訊息為 `invalid opt.width: …`,與其他圖種之 `invalid inp: must have less content…` 不同,屬刻意:p2 之畫布由 `opt.width`、`opt.height` 決定,該改的是選項;其他圖種之畫布由內容決定,該改的是內容.
+- 啟動前拒絕之站點全集(i):`normOpt` 與 `checkInp` 之全部檢核(4 圖種共用)、circles 起始版面之像素上限(`gen` 之 `assertCanvas`)、hexagon 每側項數(`gen` 之 `geoOf`)、p2 之像素上限;hierarchy p1 之像素上限,與 circles、hexagon 放大或折行後之像素上限須量測頁面,於啟動後判定.
 - 站點全集(opt 鍵 8 個):`type`(必給,拋錯)、`startAngle`(絕對值 ≤ 360000,否則 -90)、`mode`(僅 `'p2'` 為 p2)、`boxStyle`(僅 `'card'` 為 card)、`nodeWidth`(80～1000,否則 196)、`width`/`height`(200～5000,否則 1300/640;上下限之依據見 R15)、`compact`(僅 `true` 為 true);另 `debug`、`funLog` 由 `getOptReader` 讀取.
 - `startAngle` 上限 360000 度是為避免 `deg * Math.PI / 180` 於 1e308 量級溢位為 Infinity、三角函數得 NaN、外圓座標全失而靜默出壞圖.
 - 盤點:`git grep -n --untracked "getOptReader(" -- src` 應只有 `normOpt.mjs` 1 處;`git grep -n --untracked -E "isnum|ispint|isearr\(" -- src` 應無輸出;`git grep -n --untracked "new Error(" -- src` 之每處訊息須為 `invalid <名稱>: must …`,唯一例外為 p2 無法載入繪圖庫(操作失敗,非輸入不合,見 R9).
 - 判準:已套.
-- 測試:`test/unit-opt.test.mjs`(opt 全鍵之有效值與非預期值、告知之全文)、`test/unit-inp.test.mjs`(inp 各處不合之全文、層數與節點數上限、呼叫後改值／刪鍵／補鍵)、`test/unit-entry.test.mjs`(入口、不改動 inp).
+- 測試:`test/unit-opt.test.mjs`(opt 全鍵之有效值與非預期值、告知之全文)、`test/unit-inp.test.mjs`(inp 各處不合之全文、類別實例與原型上之存取器、啟動前拒絕之啟動計次、層數與節點數上限、呼叫後改值／刪鍵／補鍵)、`test/unit-entry.test.mjs`(入口、不改動 inp).
 
 ## R5 選填欄位之型別
 
@@ -45,7 +46,7 @@
 
 ## R6 文字逃逸與 cls
 
-- 規則:呼叫端文字一律經 `esc`/`escBr`(`src/common/text.mjs`),只置於元素文字節點,不置於屬性;`cls` 不直接拼入 class 或 style:hierarchy 以 `clsOf`(色票自有鍵,否則 gray)、circles 以 `colorOf`(`#rrggbb` 正規式,或色票自有鍵,否則依序循環取色)、hexagon 不看 `cls`.查表一律用自有鍵判斷(`Object.prototype.hasOwnProperty.call`),不可用 `PALETTE[cls]` 之真值判斷,否則 `constructor`、`toString`、`__proto__` 會取得原型鏈成員.
+- 規則:呼叫端文字一律經 `esc`/`escBr`(`src/common/text.mjs`;以 wsemi `htmlEncode` 之 `onlySymbols` 轉六個 HTML 特殊字元,該函數對非字串回空字串,故先轉為字串),只置於元素文字節點,不置於屬性;`cls` 不直接拼入 class 或 style:hierarchy 以 `clsOf`(色票自有鍵,否則 gray)、circles 以 `colorOf`(`#rrggbb` 正規式,或色票自有鍵,否則依序循環取色)、hexagon 不看 `cls`.查表一律用自有鍵判斷(`Object.prototype.hasOwnProperty.call`),不可用 `PALETTE[cls]` 之真值判斷,否則 `constructor`、`toString`、`__proto__` 會取得原型鏈成員.
 - 站點全集:盤點 `git grep -c -E "esc\(|escBr\(" -- src`(circles 3 行、hexagon 3 行、nodeBox 7 行;`text.mjs` 為定義);`git grep -n "PALETTE\[" -- src` 之每處須為自有鍵判斷之後(目前 1 處:circles `colorOf`).
 - 判準:已套(circles `colorOf` 於本輪補自有鍵判斷).
 - 測試:各圖種之文字逃逸案例;circles「外圓配色」、hierarchy「p1 色帶版式之欄位」含原型成員名.
@@ -128,7 +129,7 @@
   - 圓外文字:`readBlocks` 取逐行矩形,`src/common/place.mjs` 之 `hitCircle`、`hitArc`、`hitHex`、`anyHit` 判定是否壓到圖形或重疊;有則兩側改直欄(`spread` 依序排開)並以引線連回.
   - circles 外圓多於 8 個時放大環之半徑,使相鄰外圓至少相距 `GAP_ITEM`.
   - 虛線環只對文字判定,不對要點之圓點判定(圓點貼近環而文字不壓線者維持原版面).
-  - hierarchy:節點盒寬固定、盒高依內容;p2 子節點之 `NODE_H` 只供首次繪製,隨即由頁面實測(`fitRows`)改為實際高度(無條件進位至整數 px),不論原高於或低於——過高者連接線與盒脫開(compact 時未對準中線),過低者內容被裁切;根節點之盒撐滿 `ROOT_H`(有副標者 `ROOT_H_SUB`),放不下才折行並改用實測高度;內容超出畫布高度者依 `height` 重繪(引擎之繪圖高度為固定值,不隨畫布).
+  - hierarchy:節點盒寬固定、盒高依內容;p2 子節點之 `NODE_H` 只供首次繪製,隨即由頁面實測(`fitRows`)改為實際高度(無條件進位至整數 px),不論原高於或低於——過高者連接線與盒脫開(compact 時未對準中線),過低者內容被裁切;根節點之盒撐滿 `ROOT_H`(有副標者 `ROOT_H_SUB`),放不下才折行並改用實測高度;引擎之繪圖高一律明給(引擎預設取視窗高減 100,不隨畫布):首次為 `height` 減 `SVG_GAP` 20,至少 `MIN_SVG_H` 620(即 `height` 640 以下者皆為 620,使預設之輸出不變),內容因而超出畫布者再以 `height` 重繪.
 - 刻意不套:`nodeBox.mjs` 之 `.node`、`.lead .lt` 為 `white-space: nowrap`——p1 之根節點盒寬依內容,不裁切;p2 由 `.fold` 覆寫為可折行.`.gbox`、`.gcard` 之 `overflow: hidden` 只裁圓角,盒高依內容.
 - 盤點(於套件根執行):`git grep -n --untracked -e "nowrap" -e "overflow: hidden" -- src` 之每處須在上列〈刻意不套〉或為重置(p2 之 `.node-foreign-object-div`);`git grep -c --untracked "overflow-wrap: anywhere" -- src` 應為 circles 3、hexagon 3、nodeBox 5、p2 1;`git grep -n --untracked "assertCanvas(" -- src` 之呼叫應為 3 處(`frameContent`、circles 與 hexagon 之 `layout`).
 - 上限(常數各只有一處):
@@ -160,4 +161,4 @@
   - 下限:含圖示之標題可用寬為 `nodeWidth - 54`,須 ≥ 19(一個全形字)即 73 以上,取 80(70 以下之標題字會超出可用寬).出圖時間約 0.2 秒,不隨 nodeWidth 改變,故上限以可閱讀為準.
 - 量測表〈width〉(僅根節點;標題字 px):50 → 1.1、100 → 2.2、200 → 4.4、300 → 6.6、400 → 8.8、1300 → 23.1(此為 3 個子節點之樹);僅根節點時 200 約 10px.截圖毫秒:1300 → 110、2000 → 140、3000 → 158、4000 → 200.
 - 判準:已套.
-- 測試:`test/unit-longText.test.mjs`(circles、hexagon 各 6 種內容;放大後之圓恰容得下文字與圖示;圖形旁與直欄之折行寬、直欄之位置與間距;節點內長字串;像素上限;p2 之根節點折行、43 個 nodeWidth × 12 種內容之節點高、較小之 height)、`test/unit-place.test.mjs`(純幾何)、`test/unit-inp.test.mjs`(層數、節點數)、`test/unit-opt.test.mjs`(三尺寸上下限)、`test/unit-circles.test.mjs`(外圓多時不相疊、等價起始角度).
+- 測試:`test/unit-longText.test.mjs`(circles、hexagon 各 6 種內容;放大後之圓恰容得下文字與圖示;圖形旁與直欄之折行寬、直欄之位置與間距;節點內長字串;像素上限;p2 之根節點折行、43 個 nodeWidth × 12 種內容之節點高、較小與較大之 height)、`test/unit-place.test.mjs`(純幾何)、`test/unit-inp.test.mjs`(層數、節點數)、`test/unit-opt.test.mjs`(三尺寸上下限)、`test/unit-circles.test.mjs`(外圓多時不相疊、等價起始角度).

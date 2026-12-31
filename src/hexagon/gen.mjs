@@ -265,6 +265,7 @@ async function layout(page, inp) {
 }
 
 async function gen(inp) {
+    geoOf(inp, LAY) // 每側項數超過上限者, 於啟動瀏覽器之前拒絕
     return await renderTrimmed(async (page) => await layout(page, inp), SELECTOR)
 }
 

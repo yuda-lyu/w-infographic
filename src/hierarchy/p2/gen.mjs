@@ -15,6 +15,8 @@ const ROOT_H = 58 // 根節點盒高, 折行者依內容增高
 const ROOT_H_SUB = 78 // 有副標之根節點盒高, 折行者依內容增高
 const NODE_H = 60 // 子節點之起始高度, 只供首次繪製, 隨即改用頁面實測之高度(fitRows)
 const TRIM_PX = 24 // 裁去畫布留白後四邊補回之白邊(成品像素)
+const SVG_GAP = 20 // 引擎之繪圖高較畫布高少之 px
+const MIN_SVG_H = 620 // 首次繪製之繪圖高下限(預設畫布高 640 減 SVG_GAP); 內容因而超出較矮之畫布者, 再依畫布高重繪
 
 // flatten: 層級樹攤平為引擎之 [{id, parentId, html, w, h}]
 function flatten(tree, w) {
@@ -59,7 +61,7 @@ function fitRows(rows) {
     return changed
 }
 
-// overCanvas: 於頁面內執行; 節點是否超出畫布 #chart 之上緣或下緣(引擎之繪圖高度為固定值, 不隨 #chart)
+// overCanvas: 於頁面內執行; 節點是否超出畫布 #chart 之上緣或下緣(首次繪製之繪圖高有下限 MIN_SVG_H, 較矮之畫布可能容不下)
 function overCanvas() {
     let c = document.querySelector('#chart').getBoundingClientRect()
     return [...document.querySelectorAll('#chart .node-foreign-object-div')].some((el) => {
@@ -95,11 +97,10 @@ ${nodeBoxCss(nodeWidth)}
   const rows = ${JSON.stringify(rows).replace(/</g, '\\u003c')}
   const fitRows = ${fitRows}
   const overCanvas = ${overCanvas}
-  const draw = (svgHeight) => {
+  const draw = (svgHeight = ${Math.max(MIN_SVG_H, height - SVG_GAP)}) => {
     document.querySelector('#chart').innerHTML = ''
-    const chart = new d3.OrgChart()
-    if (svgHeight) chart.svgHeight(svgHeight)
-    return chart
+    return new d3.OrgChart()
+      .svgHeight(svgHeight)
       .container('#chart')
       .data(rows.map((r) => ({ ...r }))) //引擎會改寫所給之資料
       .nodeWidth((d) => d.data.w)

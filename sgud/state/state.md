@@ -4,9 +4,9 @@
 
 ## 版本與驗證
 
-- 已發布版 1.0.75;本檔所記為晚於 1.0.75 之現況(行為改變見 README〈Breaking changes〉).
-- 測試共 113 案(`npm test`,mocha `--no-parallel`):`unit-cdnLocal` 12、`unit-circles` 11、`unit-entry` 7、`unit-hexagon` 9、`unit-hierarchy` 14、`unit-inp` 13、`unit-longText` 25、`unit-opt` 8、`unit-place` 8、`unit-wpwWiring` 6.
-- 本輪(ig1807,2026-12-30):外審 4 件之修正.放不下之文字改為折行並調整版面、尺寸選項上下限與整張圖像素上限、輸入檢核統一(固定詞彙訊息、`opt` 只收一般物件、呼叫當下取副本)、等價起始角度、僅根節點之懸空線、p2 節點高度、circles 陰影留白、測試端改用 `cdn.install`.標準圖重產 1 張(`hierarchy-p2-compact`:節點高改依頁面實測,連接線對準盒之中線),其餘 5 張不變.
+- `package.json` 之版本為 1.0.76;本檔所記為晚於 1.0.76 之現況(行為改變見 README〈Breaking changes〉).
+- 測試共 118 案(`npm test`,mocha `--no-parallel`):`unit-cdnLocal` 12、`unit-circles` 11、`unit-entry` 7、`unit-hexagon` 9、`unit-hierarchy` 14、`unit-inp` 16、`unit-longText` 27、`unit-opt` 8、`unit-place` 8、`unit-wpwWiring` 6.現況全部通過.
+- 本輪(ir1995,2026-12-31):p2 之 `height` 大於 640 者起作用(原本內容大小不變);`inp` 及其內各物件只收一般物件;每側項數與像素上限於啟動瀏覽器之前拒絕;複製後之檢核納入同一層保護;文字逃逸改用 wsemi `htmlEncode`(成品不變);根節點支援之欄位、縮放規則、告知只一次寫入文件.
 - 標準圖比對:pixelmatch 8,`{ threshold: 0.1, includeAA: false, checkerboard: true }`,容差 100 像素(規則帳本 R12).
 - 測試之網路需求:首次執行須能連 jsDelivr 下載並校驗 3 個繪圖庫(約 399 KB)至 `test/_cache/cdn`,之後可離線(`W_CDN_OFFLINE=1`);其餘測試不需網路.
 
@@ -37,4 +37,5 @@
 
 ## 標準圖
 
-- `test/pics` 6 張標準圖:5 張與提出方原型位元組相同,`hierarchy-p2-compact` 於 2026-12-30 重產(原圖之節點高為估算,連接線未對準盒之中線).
+- `test/pics` 6 張標準圖:5 張與提出方原型位元組相同,`hierarchy-p2-compact` 於 2026-12-30(原圖之節點高為估算,連接線未對準盒之中線)與 2026-12-31(見下)重產.
+- `hierarchy-p2-compact` 之資料給 `height: 880`,2026-12-31 起該值起作用,成品由 864x1020 變為 1088x1285(縮放 0.7371 變為 0.9387,版面相同);新圖已逐一看過(四邊留白 24px、無裁切與重疊)並採用.

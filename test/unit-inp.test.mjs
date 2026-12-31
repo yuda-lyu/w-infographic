@@ -1,6 +1,8 @@
 import assert from 'assert/strict'
 import crypto from 'crypto'
+import wpw from 'w-playwright'
 import WInfographic from '../src/WInfographic.mjs'
+import checkInp from '../src/common/checkInp.mjs'
 import { isPng } from './tools/lib.mjs'
 import { circlesInp, hexagonInp, treeBandInp, treeCardInp, treeP2Inp } from './tools/data.mjs'
 import { useCdnGuard, useCdnEnsure } from './tools/cdn.mjs'
@@ -95,6 +97,111 @@ describe('inp 與 opt 之檢核', function() {
             p = p.a
         }
         await rejects({ center: { title: 'a' }, items: [{ label: 'x', extra: deep }] }, { type: 'circles' }, msg)
+    })
+
+    // 規格: inp、center、items 各元素、tree 與其各節點只收一般物件(含 null 原型); 類別實例(含有自有鍵者)與只有繼承鍵者拒收, 原型上之存取器不經讀取
+    it('類別實例與只有繼承鍵者拒收, null 原型之物件收', function() {
+        class Own {
+            constructor(o) {
+                Object.assign(this, o)
+            }
+        }
+        let boom = Object.defineProperty({}, 'title', {
+            get: () => {
+                throw new Error('SECRET')
+            },
+        })
+        let c = { title: 'a' }
+        let makes = [(o) => new Own(o), (o) => Object.create(o), () => Object.create(boom)]
+        for (let mk of makes) {
+            for (let type of ['circles', 'hexagon']) {
+                assert.throws(() => checkInp(mk({ center: c, items: [{ label: 'x' }] }), type), { message: 'invalid inp: must be an object' })
+                assert.throws(() => checkInp({ center: mk(c), items: [{ label: 'x' }] }, type), { message: 'invalid inp.center: must be an object' })
+                assert.throws(() => checkInp({ center: c, items: [{ label: 'x' }, mk({ label: 'y' })] }, type), { message: 'invalid inp.items[1]: must be an object' })
+            }
+            assert.throws(() => checkInp(mk({ tree: c }), 'hierarchy'), { message: 'invalid inp: must be an object' })
+            assert.throws(() => checkInp({ tree: mk(c) }, 'hierarchy'), { message: 'invalid inp.tree: must be an object' })
+            assert.throws(() => checkInp({ tree: { title: 'a', children: [{ title: 'b' }, mk(c)] } }, 'hierarchy'), { message: 'invalid inp.tree.children[1]: must be an object' })
+        }
+        let bare = (o) => Object.assign(Object.create(null), o)
+        for (let type of ['circles', 'hexagon']) {
+            let r = checkInp(bare({ center: bare(c), items: [bare({ label: 'x' })] }), type)
+            assert.deepEqual([r.center.title, r.items.length, r.items[0].label], ['a', 1, 'x'])
+        }
+        let r = checkInp(bare({ tree: bare({ title: 'a', children: [bare({ title: 'b' })] }) }), 'hierarchy')
+        assert.deepEqual([r.tree.title, r.tree.children[0].title], ['a', 'b'])
+    })
+
+    // 規格: 複製後之檢核亦受保護: 判為一般物件而原型帶存取器者(結構同他領域之 Object 原型), 副本保留該原型, 讀取拋錯時仍以固定訊息拒絕, 不外露原錯誤
+    it('原型上之存取器於複製後拋錯者以固定訊息拒絕', function() {
+        let thrown = [new Error('SECRET'), new Error('invalid inp: must SECRET'), 'SECRET', null]
+        for (let err of thrown) {
+            let from = (key, own = {}) => Object.assign(Object.create(Object.create(null, {
+                constructor: { value: Object },
+                [key]: {
+                    get: () => {
+                        throw err
+                    },
+                },
+            })), own)
+            let c = { title: 'a' }
+            let cases = [
+                ['circles', from('center', { items: [{ label: 'x' }] })],
+                ['circles', from('items', { center: c })],
+                ['hexagon', { center: from('title'), items: [{ label: 'x' }] }],
+                ['circles', { center: c, items: [{ label: 'x' }, from('label')] }],
+                ['hexagon', { center: c, items: [from('notes', { label: 'x' })] }],
+                ['hierarchy', from('tree')],
+                ['hierarchy', { tree: from('title') }],
+                ['hierarchy', { tree: { title: 'a', children: [from('children', { title: 'b' })] } }],
+            ]
+            for (let [type, inp] of cases) {
+                assert.throws(() => checkInp(inp, type), { message: 'invalid inp: must be a readable object' })
+            }
+        }
+    })
+
+    // 規格: 不需量測頁面即可判定之輸入錯誤, 一律於啟動瀏覽器之前拒絕(啟動 0 次), 使未安裝瀏覽器之環境亦得到輸入之錯誤
+    it('輸入錯誤於啟動瀏覽器之前拒絕', async function() {
+        let calls = 0
+        let restore = wpw.setBrowserTypeForTest({
+            launch: async () => {
+                calls++
+                throw new Error('stub launch')
+            },
+        })
+        let items = (n, side) => Array.from({ length: n }, (_, i) => ({ label: `L${i}`, side }))
+        let c = { title: 'a' }
+        let sides = 'invalid inp.items: must have at most 5 items on each side'
+        let big = 'invalid inp: must have less content, the image exceeds 50000000 pixels'
+        try {
+            await rejects({ center: c, items: items(6, 'right') }, { type: 'hexagon' }, sides)
+            await rejects({ center: c, items: items(6, 'left') }, { type: 'hexagon' }, sides)
+            await rejects({ center: c, items: items(11) }, { type: 'hexagon' }, sides)
+            await rejects({ center: c, items: items(1000) }, { type: 'circles' }, big)
+            await rejects({ center: c, items: items(1000) }, { type: 'circles', startAngle: 30 }, big)
+            await rejects({ center: c, items: [] }, { type: 'circles' }, 'invalid inp.items: must be a non-empty array')
+            await rejects({ tree: {} }, { type: 'hierarchy' }, 'invalid inp.tree.title: must be a non-empty string')
+            await rejects({ tree: chain(51) }, { type: 'hierarchy', mode: 'p2' }, 'invalid inp.tree: must have at most 50 levels and no circular reference')
+            await rejects({ tree: c }, { type: 'hierarchy', mode: 'p2', width: 5000, height: 5000 }, 'invalid opt.width: must be at most 12500000 when multiplied by opt.height')
+            await rejects({ center: c, items: items(1) }, { type: 'pie' }, 'invalid opt.type: must be one of \'circles\', \'hexagon\', \'hierarchy\'')
+            assert.equal(calls, 0)
+            // 對照: 各圖種之有效輸入皆會啟動 1 次(替身有效)
+            for (let [inp, opt] of [
+                [{ center: c, items: items(5, 'right') }, { type: 'hexagon' }],
+                [{ center: c, items: items(10) }, { type: 'hexagon' }],
+                [{ center: c, items: items(9) }, { type: 'circles' }],
+                [{ tree: c }, { type: 'hierarchy' }],
+                [{ tree: c }, { type: 'hierarchy', mode: 'p2' }],
+            ]) {
+                calls = 0
+                await assert.rejects(() => WInfographic(inp, opt))
+                assert.equal(calls, 1, JSON.stringify(opt))
+            }
+        }
+        finally {
+            restore()
+        }
     })
 
     // 規格: 檢核與繪製用同一份副本; 每次讀取回傳不同值之存取器, 以複製所得之值檢核

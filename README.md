@@ -110,6 +110,15 @@ fs.writeFileSync('tree-p2.png', await WInfographic(tree, { type: 'hierarchy', mo
 
 ## Breaking changes
 
+### 晚於 1.0.76
+
+| 項目 | 改前 | 改後 | 使用端該怎麼改 |
+| --- | --- | --- | --- |
+| inp、center、items 各元素、tree 與其各節點之型別 | 類別實例與只有繼承鍵者亦收 | 只收一般物件(含 `Object.create(null)` 所建者),其餘拋 `invalid <名稱>: must be an object` | 以物件字面值傳入;由類別實例取資料者先展開為一般物件 |
+| hierarchy p2 之 height 大於 640 時 | 不起作用,內容大小同 640 | 內容依所給之 height 放大(受寬度所限者不變),成品尺寸隨之改變 | 要維持原大小者不給 height,或給 640 |
+
+除上列者外,成品不變.
+
 ### 晚於 1.0.75
 
 | 項目 | 改前 | 改後 | 使用端該怎麼改 |
@@ -148,10 +157,13 @@ fs.writeFileSync('tree-p2.png', await WInfographic(tree, { type: 'hierarchy', mo
   | width | 200～5000 | 1300 | 200 時僅根節點之標題字約 10px;5000 約為單張圖之像素上限所及 |
   | height | 200～5000 | 640 | 同 width;兩者相乘至多 12500000 |
 
+  內容等比縮放至放得進畫布為止,由寬、高中較緊之一方決定大小:樹較高者加大 height、樹較寬者加大 width,內容才會變大。
+
 - 呼叫當下即讀畢 inp 與 opt 並取副本,其後再改動兩者不影響該次結果。
-- 必要之輸入不合即拋錯:opt.type 與 inp 之必要欄位(center.title、items 與其 label、tree 各節點 title),訊息為 `invalid <名稱>: must …`,指出是哪一處且不含輸入值。opt 須為一般物件,其餘鍵為非預期之輸入時視為未給、改用預設(例如 startAngle 非有效數字或絕對值超過 360000、nodeWidth 等超出範圍);給 `opt.debug: true` 時以 `opt.funLog`(預設 console.warn)告知哪些鍵被視為未給。
+- 必要之輸入不合即拋錯:opt.type 與 inp 之必要欄位(center.title、items 與其 label、tree 各節點 title;inp、center、items 各元素與 tree 各節點須為一般物件),訊息為 `invalid <名稱>: must …`,指出是哪一處且不含輸入值。opt 須為一般物件,其餘鍵為非預期之輸入時視為未給、改用預設(例如 startAngle 非有效數字或絕對值超過 360000、nodeWidth 等超出範圍);給 `opt.debug: true` 時以 `opt.funLog`(預設 console.warn)告知哪些鍵被視為未給,同一鍵於同一行程只告知一次。
 - hierarchy 之 p2 無法連線載入繪圖庫時,拋出指出缺哪個庫之明確錯誤,不會產出空白圖。
-- hierarchy 之節點欄位:色帶版式(`band`,p2 亦同)支援 title、icon、items、desc、cls;卡片版式(`card`)只顯示 title、icon、desc、cls,不顯示 items。
+- hierarchy 之根節點只支援 title、subtitle、icon、children;給 cls、desc、items 者不顯示。
+- hierarchy 之其餘節點之欄位:色帶版式(`band`,p2 亦同)支援 title、icon、items、desc、cls;卡片版式(`card`)只顯示 title、icon、desc、cls,不顯示 items。
 - 流程圖請用 w-flowchart,甘特圖請用 w-ganttchart。
 
 ## Documentation
